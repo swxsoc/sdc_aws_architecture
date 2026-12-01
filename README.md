@@ -308,7 +308,7 @@ Python 3.12, no dependencies) with the viewer's credentials and shows the HTML
 it returns, so the page never leaves the console. The widget derives
 the status from the `<env><mission>-pipeline-*` health alarms the pipeline
 root creates, so a workspace appears as soon as its alarms exist, and reads
-the health check's metrics for a "Last 24 h: N files arrived · ..." line
+the reconciliation run's metrics for a "Last 24 h: N files arrived · ..." line
 under each mission.
 
 It is created by the deployment root while `enable_pipeline_status_dashboard`

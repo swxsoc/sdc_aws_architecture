@@ -19,7 +19,7 @@ The pipeline root gives every ``<env>-<mission>`` workspace a set of health
 alarms (see :ref:`pipeline-health`) named ``<env><mission-slug>-pipeline-*`` and a composite alarm
 ``<env><mission-slug>-pipeline-unhealthy`` (``dev-`` prefixes development
 workspaces; production names have no prefix). The status widget reads those
-alarms and, for one line per mission, the health check's own metrics:
+alarms and, for one line per mission, the reconciliation run's own metrics:
 
 * every ``*-pipeline-unhealthy`` composite alarm identifies a workspace, so a
   mission appears on the dashboard as soon as its health alarms exist, with no
@@ -29,7 +29,7 @@ alarms and, for one line per mission, the health check's own metrics:
   slowness while data still flows, or an *outage*: data is not getting
   through);
 * ``DescribeAlarmHistory`` supplies the recent events;
-* one ``GetMetricData`` call per environment reads the latest health-check
+* one ``GetMetricData`` call per environment reads the latest reconciliation
   counts of every mission from its ``SWxSOC/Pipeline/<env>-<mission-slug>``
   namespace (``IncomingObjectsInWindow``, ``ReconciledObjects``,
   ``MissingMetaTrackerRows``, ``MissingTimestreamRecords`` and
@@ -76,8 +76,8 @@ How a status is decided
 * A **step** shows the worst of its alarms: *Outage* (data is not getting
   through this step) beats *Issue* (errors on some files, data still getting
   through). *No data* appears only when every alarm of the step is
-  ``INSUFFICIENT_DATA`` (typically a workspace whose health check has not run
-  yet). Steps the mission does not have (daily files on a mission without a
+  ``INSUFFICIENT_DATA`` (typically a workspace whose reconciliation has not run
+  yet). Steps the mission does not have (Concatenation on a mission without a
   concating Lambda) are folded into one "Not used by this mission" line.
 * A **mission** shows the worst of its evaluated steps; steps that are not
   checked yet do not count against it. Missions are ordered worst first and
@@ -89,19 +89,19 @@ How a status is decided
   when it was last checked.
 * The **daily counts line** under each mission header ("Last 24 h: 142 files
   arrived · 140 checked · 0 missing records · 2 failed processing") is what
-  the latest health-check run counted: files that landed in the incoming
+  the latest reconciliation run counted: files that landed in the incoming
   bucket inside the reconciliation window (24 h by default), files it checked
   against MetaTracker and Timestream, the missing records of both kinds added
   together, and the processing status rows marked failed. It is shown
   collapsed or expanded. "0 files arrived" stays in the muted colour because
   it is not a status: a quiet day and a stopped uploader look the same to the
-  pipeline, which its tooltip says. A mission whose health check has
+  pipeline, which its tooltip says. A mission whose reconciliation has
   not published yet has no line, and if the metrics cannot be read the page
   renders without the lines rather than failing.
 * Every **firing alarm** renders as a block with a headline, the
   latest value in words ("3,612 files", "2 in the last 5 min", "waiting 2.5 h"),
   when it started, and pill links: the log group filtered to the lines that
-  raised the alarm (the Lambda's log for its errors, the health-check log for
+  raised the alarm (the Lambda's log for its errors, the Reconciliation log for
   the affected-file lists), the alarm itself, the topic, queue or bucket
   involved, and a "What to do" note. Log links are derived from the
   ``FunctionName``, ``TopicName`` and ``QueueName`` dimensions the alarms carry,
@@ -148,8 +148,10 @@ The flag defaults to ``true`` (set it to ``false`` to remove the dashboard); the
 give the console link and the policy to attach. ``pipeline_status_history_days``
 (default 14), ``pipeline_status_widget_height`` (default 24 grid rows; the
 widget scrolls) and ``pipeline_status_log_retention_days`` (default 14) tune
-it. ``pipeline_status_contact`` (default empty) adds a "Questions about an
-outage: ..." line at the foot of the page.
+it. ``pipeline_status_contact`` adds a "Contact: ..." line at the foot of the
+page and ``pipeline_status_contact_url`` (https only) makes it a link, for
+example to the team's Mattermost channel. Both default to empty and are not
+set in the repository; pass them at apply time.
 
 Operating notes
 ---------------
@@ -159,9 +161,9 @@ Operating notes
 * Turn on the dashboard's auto-refresh to keep the page current; each refresh
   invokes the widget once per environment. The data is alarm state, so it is
   never fresher than the alarms' five-minute evaluation periods; the daily
-  counts line is as fresh as the last health-check run (hourly by default).
+  counts line is as fresh as the last reconciliation run (hourly by default).
 * Until a workspace has its health alarms applied, its environment shows a
-  "no mission pipelines are reporting yet" panel rather than an empty page.
+  "No missions are reporting ... yet" panel rather than an empty page.
 * If the widget cannot read CloudWatch (missing permission, throttling), it
   renders an error panel with the exception instead of failing the dashboard.
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 import unittest
 
 import widget
@@ -1007,7 +1008,7 @@ class RenderTests(unittest.TestCase):
             # Problem list under the verdict, worst first.
             self.assertLess(
                 page.index("Landing: Files in the incoming bucket were not sorted"),
-                page.index("Processing: Processing errors on some files"),
+                page.index("Processing errors on some files"),
             )
             self.assertIn("Recent events", page)
             self.assertIn("Ongoing · 4 h 30 min", page)
@@ -1103,8 +1104,64 @@ class RenderTests(unittest.TestCase):
         self.assertIn('<h1 class="sub">Development Pipeline Status</h1>', page)
         self.assertIn('<p class="subtitle">Development environment</p>', page)
         self.assertIn("Contact: #swxsoc-ops on Mattermost", page)
+        self.assertNotIn('class="contact">Contact: <a', page)
         self.assertIn("Demo: OK.", page)
         self.assertIn("No events in the last 14 days.", page)
+
+    def test_step_is_not_repeated_in_problem_and_event_lines(self):
+        page = widget.render(snapshot(), "dark", REGION)
+        for step in ("Processing", "Sorting", "Landing", "Notification"):
+            self.assertNotIn(f"{step}: {step} ", page)
+        self.assertIn("PADRE</span><span>Processing errors on some files", page)
+        self.assertIn("HERMES</span><span>Landing: Files in the incoming bucket", page)
+
+    def test_event_window_follows_history_days(self):
+        settings = widget.Settings(REGION, REGION, 7)
+        prod = widget.collect(FakeCloudWatch(), "prod", settings, NOW)
+        self.assertIn("Last 7 days, newest first.", widget.render(prod, "dark", REGION))
+        dev = widget.collect(FakeCloudWatch(), "dev", settings, NOW)
+        self.assertIn(
+            "No events in the last 7 days.", widget.render(dev, "dark", REGION)
+        )
+
+    def test_contact_line_links_to_the_channel(self):
+        url = "https://chat.example.org/team/channels/swxsoc-ops"
+        page = widget.render(
+            snapshot("dev"), "dark", REGION, contact="#swxsoc-ops", contact_url=url
+        )
+        self.assertIn(
+            f'<p class="contact">Contact: <a href="{url}" target="_blank" '
+            'rel="noopener">#swxsoc-ops</a></p>',
+            page,
+        )
+        # Without a name the URL is the link text; attribute characters are escaped.
+        page = widget.render(
+            snapshot("dev"), "dark", REGION, contact_url='https://x.example/?a=1&b="2"'
+        )
+        self.assertIn(
+            '<a href="https://x.example/?a=1&amp;b=&quot;2&quot;" target="_blank" '
+            'rel="noopener">'
+            "https://x.example/?a=1&amp;b=&quot;2&quot;</a>",
+            page,
+        )
+        self.assertNotIn(
+            'class="contact"', widget.render(snapshot("dev"), "dark", REGION)
+        )
+
+    def test_settings_read_the_contact_from_the_environment(self):
+        saved = {k: os.environ.get(k) for k in ("STATUS_CONTACT", "STATUS_CONTACT_URL")}
+        os.environ["STATUS_CONTACT"] = " #swxsoc-ops "
+        os.environ["STATUS_CONTACT_URL"] = "https://chat.example.org/c "
+        try:
+            settings = widget.Settings.from_environment()
+        finally:
+            for key, value in saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+        self.assertEqual(settings.contact, "#swxsoc-ops")
+        self.assertEqual(settings.contact_url, "https://chat.example.org/c")
 
     def test_empty_environment(self):
         page = widget.render(snapshot("dev", FakeCloudWatch(alarms=[])), "dark", REGION)

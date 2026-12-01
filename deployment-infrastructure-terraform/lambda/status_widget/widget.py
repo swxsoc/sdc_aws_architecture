@@ -2,11 +2,10 @@
 
 A CloudWatch dashboard invokes this function with the widget's parameters
 (``environment``: ``prod`` or ``dev``) and a ``widgetContext`` and renders the
-HTML it returns. The page is written for the whole team, not only for cloud
-engineers: a one-sentence verdict first, one group per mission with the
-problem named in its header, one row per pipeline step in plain words, and
-for every firing alarm a plain-language headline with direct links to the log
-lines, the alarm and the resource involved.
+HTML it returns. The page shows a one-line verdict first, one group per
+mission with the problem named in its header, one row per pipeline step, and
+for every firing alarm a headline with direct links to the log lines, the
+alarm and the resource involved.
 
 Everything is derived from the alarms the pipeline root creates for each
 workspace (``pipeline-infrastructure-terraform/pipeline_health.tf``):
@@ -504,6 +503,7 @@ class Snapshot:
     missions: list[Mission]
     events: list[Event]
     generated: dt.datetime
+    history_days: int = 14  # the window the events cover
 
 
 # -- pure functions ---------------------------------------------------------
@@ -771,6 +771,7 @@ class Settings:
     console_region: str
     history_days: int
     contact: str = ""
+    contact_url: str = ""
 
     @classmethod
     def from_environment(cls) -> Settings:
@@ -780,6 +781,7 @@ class Settings:
             console_region=os.environ.get("CONSOLE_REGION", region),
             history_days=int(os.environ.get("HISTORY_DAYS", "14")),
             contact=os.environ.get("STATUS_CONTACT", "").strip(),
+            contact_url=os.environ.get("STATUS_CONTACT_URL", "").strip(),
         )
 
 
@@ -899,7 +901,7 @@ def collect(client, environment: str, settings: Settings, now: dt.datetime) -> S
     by_workspace = {m.workspace: m for m in missions}
     for event in events:
         event.mission = by_workspace.get(event.workspace)
-    return Snapshot(environment, missions, events[:20], now)
+    return Snapshot(environment, missions, events[:20], now, settings.history_days)
 
 
 # -- words and numbers --------------------------------------------------------
@@ -923,6 +925,14 @@ def headline(alarm: Alarm) -> str:
     if alarm.kind is None:
         return alarm.description or alarm.label
     return fill(alarm.kind.headline, alarm)
+
+
+def stage_headline(stage_title: str, alarm: Alarm) -> str:
+    """ "<Step>: <headline>", without repeating a step the headline starts with."""
+    text = headline(alarm)
+    if text.lower().startswith(stage_title.lower()):
+        return text
+    return f"{stage_title}: {text}"
 
 
 DATAPOINT = re.compile(r"\[(\d+(?:\.\d+)?) \(")
@@ -1414,7 +1424,7 @@ def render_band(snapshot: Snapshot, palette: dict[str, str]) -> str:
             problems.append(
                 f"<li>{_glyph(stage.status, palette, 16)}"
                 f'<span class="who">{html.escape(mission.workspace.name)}</span>'
-                f"<span>{html.escape(stage.title)}: {html.escape(headline(lead))}"
+                f"<span>{html.escape(stage_headline(stage.title, lead))}"
                 f"{html.escape(more)}</span>"
                 f'<span class="ago">{html.escape(_ago(stage.since, now))}</span></li>'
             )
@@ -1566,7 +1576,9 @@ def render_mission(
 def render_events(snapshot: Snapshot, region: str) -> str:
     now = snapshot.generated
     if not snapshot.events:
-        return '<p class="muted">No events in the last 14 days.</p>'
+        return (
+            f'<p class="muted">No events in the last {snapshot.history_days} days.</p>'
+        )
     out = []
     for event in snapshot.events:
         alarm = event.alarm
@@ -1599,15 +1611,25 @@ def render_events(snapshot: Snapshot, region: str) -> str:
             f'<div class="ev"><div class="evtime" title="{html.escape(when_title)}">'
             f"{html.escape(when)}</div>"
             f'<div class="evwhat"><div><span class="st-{status}">{label}</span> · '
-            f"{html.escape(event.workspace.name)} · {html.escape(stage_title)}: "
-            f"{html.escape(headline(alarm))}{number_html}</div>"
+            f"{html.escape(event.workspace.name)} · "
+            f"{html.escape(stage_headline(stage_title, alarm))}{number_html}</div>"
             f"{_pills(links)}</div></div>"
         )
     return "".join(out)
 
 
-def render(snapshot: Snapshot, theme: str, region: str, contact: str = "") -> str:
-    """The widget HTML for one environment."""
+def render(
+    snapshot: Snapshot,
+    theme: str,
+    region: str,
+    contact: str = "",
+    contact_url: str = "",
+) -> str:
+    """The widget HTML for one environment.
+
+    ``contact`` is shown as "Contact: ..." at the foot; with ``contact_url`` it
+    links there (the URL itself is the text when ``contact`` is empty).
+    """
     palette = PALETTES["light" if theme == "light" else "dark"]
     env_name = ENVIRONMENTS.get(snapshot.environment, snapshot.environment)
     now = snapshot.generated
@@ -1627,7 +1649,8 @@ def render(snapshot: Snapshot, theme: str, region: str, contact: str = "") -> st
         parts.extend(render_mission(m, palette, region, now) for m in snapshot.missions)
         parts.append("<h2>Recent events</h2>")
         parts.append(
-            '<p class="muted" style="margin:0 0 6px">Last 14 days, newest first.</p>'
+            f'<p class="muted" style="margin:0 0 6px">Last {snapshot.history_days} '
+            "days, newest first.</p>"
         )
         parts.append(render_events(snapshot, region))
     else:
@@ -1640,8 +1663,14 @@ def render(snapshot: Snapshot, theme: str, region: str, contact: str = "") -> st
             f'<p class="muted" style="margin:12px 0 0">Checked {_when(now, now)}.</p>'
         )
         parts.append(render_legend(palette))
-    if contact:
-        parts.append(f'<p class="contact">Contact: {html.escape(contact)}</p>')
+    if contact or contact_url:
+        who = html.escape(contact or contact_url)
+        if contact_url:
+            who = (
+                f'<a href="{html.escape(contact_url)}" target="_blank" '
+                f'rel="noopener">{who}</a>'
+            )
+        parts.append(f'<p class="contact">Contact: {who}</p>')
     parts.append("</div></div>")
     return "".join(parts)
 
@@ -1686,4 +1715,10 @@ def handler(event, context):
     except Exception as error:
         log.exception("status widget failed")
         return render_error(f"{type(error).__name__}: {error}", theme)
-    return render(snapshot, theme, settings.console_region, settings.contact)
+    return render(
+        snapshot,
+        theme,
+        settings.console_region,
+        settings.contact,
+        settings.contact_url,
+    )

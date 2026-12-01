@@ -1,7 +1,7 @@
 # One account-wide CloudWatch dashboard that shows the pipeline status of every
-# mission workspace, in the style of a public system-status page: a group per
-# mission, a row per stage (land, sort, notify, process, record, reconcile),
-# and the recent alarm events. It is rendered by a custom widget: the
+# mission workspace: a group per mission, a row per step (Landing, Sorting,
+# Notification, Processing, Artifacts, Concatenation, Reconciliation), and the
+# recent alarm events. It is rendered by a custom widget: the
 # dashboard invokes lambda/status_widget with the viewer's own credentials and
 # shows the HTML it returns, so nothing is exposed outside the console. The
 # widget reads only the <env><mission>-pipeline-* alarms that the pipeline root
@@ -154,9 +154,10 @@ resource "aws_lambda_function" "pipeline_status_widget" {
 
   environment {
     variables = {
-      CONSOLE_REGION = data.aws_region.current.name
-      HISTORY_DAYS   = tostring(var.pipeline_status_history_days)
-      STATUS_CONTACT = var.pipeline_status_contact
+      CONSOLE_REGION     = data.aws_region.current.name
+      HISTORY_DAYS       = tostring(var.pipeline_status_history_days)
+      STATUS_CONTACT     = var.pipeline_status_contact
+      STATUS_CONTACT_URL = var.pipeline_status_contact_url
     }
   }
 

@@ -27,7 +27,13 @@ def main(target: str) -> None:
     out.mkdir(parents=True, exist_ok=True)
     for environment, theme in (("prod", "dark"), ("prod", "light"), ("dev", "dark")):
         snapshot = test_widget.snapshot(environment)
-        body = widget.render(snapshot, theme, "us-east-1")
+        body = widget.render(
+            snapshot,
+            theme,
+            "us-east-1",
+            contact="#swxsoc-pipeline-health on Mattermost",
+            contact_url="https://chat.example.org/team/channels/swxsoc-pipeline-health",
+        )
         page = PAGE.format(bg=widget.PALETTES[theme]["bg"], body=body)
         (out / f"{environment}-{theme}.html").write_text(page)
     body = widget.render_error("AccessDenied when calling DescribeAlarms", "dark")
