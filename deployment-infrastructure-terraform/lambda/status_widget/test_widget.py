@@ -1110,7 +1110,10 @@ class RenderTests(unittest.TestCase):
             snapshot("dev"), "dark", REGION, contact="#swxsoc-ops on Mattermost"
         )
         self.assertIn('<h1 class="sub">Development Pipeline Status</h1>', page)
-        self.assertIn("Test environment · not science data", page)
+        self.assertIn(
+            "Development environment · the same science data as production, where changes are tried first",
+            page,
+        )
         self.assertIn("Questions about an outage: #swxsoc-ops on Mattermost", page)
         self.assertIn("Demo is receiving and processing data.", page)
         self.assertIn("Nothing has gone wrong in the last two weeks.", page)
