@@ -1635,9 +1635,7 @@ def render(snapshot: Snapshot, theme: str, region: str, contact: str = "") -> st
     parts.append('<div class="sw"><div class="wrap">')
     if snapshot.environment == "dev":
         parts.append(f'<h1 class="sub">{html.escape(env_name)} Pipeline Status</h1>')
-        parts.append(
-            '<p class="subtitle">Development environment · the same science data as production, where changes are tried first</p>'
-        )
+        parts.append('<p class="subtitle">Development environment</p>')
     else:
         parts.append(f"<h1>{html.escape(env_name)} Pipeline Status</h1>")
     if snapshot.missions:
