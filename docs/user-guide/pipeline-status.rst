@@ -3,15 +3,12 @@
 Pipeline Status Dashboard
 =========================
 
-The ``swxsoc-pipeline-status`` CloudWatch dashboard answers one question at a
-glance: is every mission's data pipeline healthy right now? It is modelled on
-a public system-status page and written for the whole team, not only for cloud
-engineers: a one-sentence verdict first ("HERMES has not been getting data
-through for 8 days. PADRE has errors (data still flowing) for 4 h. iMPAX is
-fine."), then one group per mission with the problem named in its header, one
-row per pipeline step in plain words, and for every firing alarm a
-plain-language headline with direct links to the log lines, the alarm and the
-resource involved. It stays inside AWS: the page is rendered by a Lambda-backed
+The ``swxsoc-pipeline-status`` CloudWatch dashboard shows whether every
+mission's data pipeline is healthy right now: a one-line verdict first
+("HERMES: outage for 8 days. PADRE: issue for 4 h. iMPAX: OK."), then one
+group per mission with the problem named in its header, one row per pipeline
+step, and for every firing alarm a headline with direct links to the log
+lines, the alarm and the resource involved. It stays inside AWS: the page is rendered by a Lambda-backed
 *custom widget* and viewed in the CloudWatch console, so nothing is published
 outside the account.
 
@@ -44,16 +41,16 @@ alarms and, for one line per mission, the health check's own metrics:
    :header-rows: 1
    :widths: 18 52 15
 
-   * - Step shown (technical name)
+   * - Step
      - Alarms (suffix after ``<env><mission-slug>-pipeline-``)
      - ALARM means
-   * - Arrival (Landing)
+   * - Landing
      - ``unsorted-incoming-objects``
      - Outage
    * - Sorting
      - ``sorting-{errors,throttles,duration,log-errors}``
      - Issue
-   * - Hand-off (Notification)
+   * - Notification
      - ``<instrument>-topic-delivery-failures``; ``<instrument>-queue-age``
      - Outage; Issue (the queue is drained by an external consumer, SWxSOC
        processing runs from the topic)
@@ -61,14 +58,14 @@ alarms and, for one line per mission, the health check's own metrics:
      - ``processing-{errors,throttles,duration,log-errors}``;
        ``missing-metatracker-rows``
      - Issue; Outage
-   * - Recording (Artifacts)
+   * - Artifacts
      - ``artifacts-{errors,throttles,duration,log-errors}``;
        ``missing-timestream-records``
      - Issue; Outage
-   * - Daily files (Concatenation)
+   * - Concatenation
      - ``concating-{errors,throttles,duration,log-errors}``
      - Issue
-   * - Health check (Reconciliation)
+   * - Reconciliation
      - ``reconciliation-not-running``, ``reconciliation-errors``,
        ``reconciliation-check-errors``
      - Issue
@@ -78,19 +75,18 @@ How a status is decided
 
 * A **step** shows the worst of its alarms: *Outage* (data is not getting
   through this step) beats *Issue* (errors on some files, data still getting
-  through). *Not checked yet* appears only when every alarm of the step is
+  through). *No data* appears only when every alarm of the step is
   ``INSUFFICIENT_DATA`` (typically a workspace whose health check has not run
   yet). Steps the mission does not have (daily files on a mission without a
-  concating Lambda) are folded into one "is not part of this mission's
-  pipeline" line.
+  concating Lambda) are folded into one "Not used by this mission" line.
 * A **mission** shows the worst of its evaluated steps; steps that are not
   checked yet do not count against it. Missions are ordered worst first and
   only missions with a problem start expanded. The header names the problem
-  and how long it has lasted ("Outage · Files arrived but were not sorted into
-  instrument buckets · 8 days").
-* The **verdict band** at the top says in one sentence which missions are not
-  getting data through, which have errors, and which are fine, followed by one
-  line per problem and when it was last checked.
+  and how long it has lasted ("Outage · Files in the incoming bucket were not
+  sorted · 8 days").
+* The **verdict band** at the top says in one line which missions have an outage,
+  which have an issue, and which are OK, followed by one line per problem and
+  when it was last checked.
 * The **daily counts line** under each mission header ("Last 24 h: 142 files
   arrived · 140 checked · 0 missing records · 2 failed processing") is what
   the latest health-check run counted: files that landed in the incoming
@@ -99,10 +95,10 @@ How a status is decided
   together, and the processing status rows marked failed. It is shown
   collapsed or expanded. "0 files arrived" stays in the muted colour because
   it is not a status: a quiet day and a stopped uploader look the same to the
-  pipeline, which is what its tooltip says. A mission whose health check has
+  pipeline, which its tooltip says. A mission whose health check has
   not published yet has no line, and if the metrics cannot be read the page
   renders without the lines rather than failing.
-* Every **firing alarm** renders as a block with a plain-language headline, the
+* Every **firing alarm** renders as a block with a headline, the
   latest value in words ("3,612 files", "2 in the last 5 min", "waiting 2.5 h"),
   when it started, and pill links: the log group filtered to the lines that
   raised the alarm (the Lambda's log for its errors, the health-check log for
@@ -121,7 +117,7 @@ How a status is decided
   link for that window. An alarm that has been in ALARM for longer than the
   history window is listed as ongoing from its own state-change time.
 
-Mission headers carry "Graphs" (the mission's own
+Mission headers carry "Dashboard" (the mission's own
 ``<env><mission-slug>-pipeline`` dashboard with the metric graphs) and
 "All alarms" links.
 

@@ -53,7 +53,7 @@ locals {
         width  = 24
         height = 2
         properties = {
-          markdown   = "# SWxSOC Pipeline Status\nOne group per mission workspace, one row per pipeline stage, derived from the `<env><mission>-pipeline-*` alarms. Open a mission to reach its own dashboard; open a stage's alarm name to reach the alarm. Turn on auto-refresh (top right) to keep it current."
+          markdown   = "# SWxSOC Pipeline Status\nOne group per mission workspace, one row per pipeline step, from the `<env><mission>-pipeline-*` alarms. Turn on auto-refresh (top right) to keep it current."
           background = "transparent"
         }
       },

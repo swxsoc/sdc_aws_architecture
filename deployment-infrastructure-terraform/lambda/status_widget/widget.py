@@ -64,46 +64,45 @@ class StageInfo:
 STAGES: tuple[StageInfo, ...] = (
     StageInfo(
         "landing",
-        "Arrival",
         "Landing",
-        "New files land in the mission's incoming bucket.",
+        "Landing",
+        "New files land in the incoming bucket.",
     ),
     StageInfo(
         "sorting",
         "Sorting",
         "Sorting",
-        "Each file is filed into its instrument bucket by name and date.",
+        "Files are sorted into instrument buckets by name and date.",
     ),
     StageInfo(
         "notification",
-        "Hand-off",
         "Notification",
-        "Each filed file is announced to the processing step and the download queue.",
+        "Notification",
+        "Sorted files are published to the processing topic and the download queue.",
     ),
     StageInfo(
         "processing",
         "Processing",
         "Processing",
-        "Science code runs on the file and the result is recorded in MetaTracker.",
+        "Science code runs on each file; the result is recorded in MetaTracker.",
     ),
     StageInfo(
         "artifacts",
-        "Recording",
         "Artifacts",
-        "Every file and product is written to the Timestream file log.",
+        "Artifacts",
+        "Files and products are written to the Timestream file log.",
     ),
     StageInfo(
         "concating",
-        "Daily files",
         "Concatenation",
-        "Files are combined into day-long files.",
+        "Concatenation",
+        "Files are combined into daily files.",
     ),
     StageInfo(
         "reconciliation",
-        "Health check",
         "Reconciliation",
-        "Regular audit that every file in the buckets has its MetaTracker and "
-        "Timestream records.",
+        "Reconciliation",
+        "Periodic check that every file has its MetaTracker and Timestream records.",
     ),
 )
 STAGE_BY_KEY = {stage.key: stage for stage in STAGES}
@@ -147,10 +146,9 @@ ALARM_KINDS: tuple[AlarmKind, ...] = (
         re.compile(r"^unsorted-incoming-objects$"),
         "landing",
         "outage",
-        "Files arrived but were not sorted into instrument buckets",
-        "Open the list of affected files; then the Sorting log says why each one "
-        "was skipped. Rename or remove files the mission does not accept from the "
-        "incoming bucket.",
+        "Files in the incoming bucket were not sorted",
+        "Open the list of affected files; the Sorting log says why each was "
+        "skipped. Remove or rename files the mission does not accept.",
         "files",
         "reconciliation",
         "affected_keys unsorted",
@@ -161,9 +159,9 @@ ALARM_KINDS: tuple[AlarmKind, ...] = (
         re.compile(rf"^{LAMBDA_STAGES}-log-errors$"),
         "{stage}",
         "issue",
-        "{stage} failed on some files, data still flowing",
-        "Open the {stage} log filtered to the error lines; each has the file name "
-        "and the traceback. The next health check lists any file that was lost.",
+        "{stage} errors on some files",
+        "Open the {stage} log filtered to the error lines; each names the file. "
+        "The next reconciliation lists any file that was lost.",
         "count",
         "stage",
         "{stage}",
@@ -175,8 +173,8 @@ ALARM_KINDS: tuple[AlarmKind, ...] = (
         "{stage}",
         "issue",
         "{stage} crashed or timed out",
-        "Open the {stage} log filtered to crash lines. Files announced while it "
-        "was down may not have been handled; the next health check lists them.",
+        "Open the {stage} log filtered to crash lines. The next reconciliation "
+        "lists files that were missed.",
         "count",
         "self",
         CRASH_PATTERN,
@@ -187,9 +185,9 @@ ALARM_KINDS: tuple[AlarmKind, ...] = (
         re.compile(rf"^{LAMBDA_STAGES}-throttles$"),
         "{stage}",
         "issue",
-        "AWS refused some {stage} runs (throttled)",
-        "No log line exists for a throttled run; the monitoring tab shows the "
-        "spike. The next health check reports any file that was skipped.",
+        "{stage} runs throttled",
+        "Throttled runs leave no log line; the monitoring tab shows the spike. "
+        "The next reconciliation lists files that were skipped.",
         "count",
         "none",
         "",
@@ -201,9 +199,9 @@ ALARM_KINDS: tuple[AlarmKind, ...] = (
         re.compile(rf"^{LAMBDA_STAGES}-duration$"),
         "{stage}",
         "issue",
-        "A {stage} run is close to its time limit",
-        "Open the {stage} log filtered to the REPORT lines to find the slow runs; "
-        "a run that hits the limit is killed mid-file.",
+        "{stage} runs near the timeout",
+        "Open the {stage} log filtered to REPORT lines to find the slow runs; a "
+        "run that hits the limit is killed mid-file.",
         "duration",
         "self",
         '"REPORT RequestId"',
@@ -214,10 +212,9 @@ ALARM_KINDS: tuple[AlarmKind, ...] = (
         re.compile(r"^missing-metatracker-rows$"),
         "processing",
         "outage",
-        "Files were filed but have no MetaTracker record",
+        "Sorted files have no MetaTracker record",
         "Open the list of affected files and the Processing log for the same "
-        "window; reprocess the listed files. The next health check clears the "
-        "alarm.",
+        "window; reprocess the listed files.",
         "files",
         "reconciliation",
         "affected_keys missing_metatracker",
@@ -228,8 +225,8 @@ ALARM_KINDS: tuple[AlarmKind, ...] = (
         re.compile(r"^missing-timestream-records$"),
         "artifacts",
         "outage",
-        "Files were filed but have no Timestream record",
-        "Open the list of affected files, then the Recording log for the same window.",
+        "Sorted files have no Timestream record",
+        "Open the list of affected files and the Artifacts log for the same window.",
         "files",
         "reconciliation",
         "affected_keys missing_timestream",
@@ -240,28 +237,26 @@ ALARM_KINDS: tuple[AlarmKind, ...] = (
         re.compile(r"^reconciliation-check-errors$"),
         "reconciliation",
         "issue",
-        "The health check could not reach S3, the database or Timestream",
-        "Open the health-check log; the run summary's check_errors field names "
-        "the system that failed. The other counts from that run cannot be "
-        "trusted.",
+        "Reconciliation could not reach S3, the database or Timestream",
+        "Open the Reconciliation log; the run summary's check_errors field names "
+        "the system that failed. Other counts from that run are unreliable.",
         "count",
         "reconciliation",
         "check_errors",
-        "Health-check log",
+        "Reconciliation log",
         "",
     ),
     AlarmKind(
         re.compile(r"^reconciliation-not-running$"),
         "reconciliation",
         "issue",
-        "The health check has stopped running, so the pipeline is unwatched",
-        "Data may still be flowing, but nothing is verifying it. Open the "
-        "health-check log (an empty view is itself the evidence), then the "
+        "Reconciliation is not running",
+        "Nothing is checking the pipeline. Open the Reconciliation log, then the "
         "Lambda's monitoring tab.",
         "none",
         "reconciliation",
         "",
-        "Health-check log",
+        "Reconciliation log",
         "",
         monitoring=True,
     ),
@@ -269,22 +264,21 @@ ALARM_KINDS: tuple[AlarmKind, ...] = (
         re.compile(r"^reconciliation-errors$"),
         "reconciliation",
         "issue",
-        "The health-check program itself crashed",
-        "Open the health-check log filtered to crash lines.",
+        "Reconciliation crashed",
+        "Open the Reconciliation log filtered to crash lines.",
         "count",
         "self",
         CRASH_PATTERN,
-        "Health-check log (crashes)",
+        "Reconciliation log (crashes)",
         "",
     ),
     AlarmKind(
         re.compile(r"^(?P<instrument>.+)-topic-delivery-failures$"),
         "notification",
         "outage",
-        "New {INSTRUMENT} files are not reaching processing",
-        "The announcement of a new file could not be delivered to the processing "
-        "or recording step. Check the topic's subscriptions, then the Processing "
-        "log for the same window. Dropped files show up at the next health check.",
+        "{INSTRUMENT} file notifications are not being delivered",
+        "Check the topic's subscriptions, then the Processing log for the same "
+        "window. Dropped files show up at the next reconciliation.",
         "count",
         "stage:processing",
         "{processing}",
@@ -295,10 +289,9 @@ ALARM_KINDS: tuple[AlarmKind, ...] = (
         re.compile(r"^(?P<instrument>.+)-queue-age$"),
         "notification",
         "issue",
-        "The {INSTRUMENT} download queue is not being emptied",
-        "SWxSOC processing is not affected: the external system that reads this "
-        "queue has stopped picking up files. Contact its owner; nothing on the "
-        "SWxSOC side needs fixing.",
+        "{INSTRUMENT} download queue is not being read",
+        "The external consumer of this queue has stopped reading it. Contact its "
+        "owner; SWxSOC processing is not affected.",
         "age",
         "none",
         "",
@@ -320,15 +313,15 @@ STATUS_LABELS = {
     "available": "OK",
     "issue": "Issue",
     "outage": "Outage",
-    "nodata": "Not checked yet",
+    "nodata": "No data",
     "off": "Not used",
 }
 
 STATUS_MEANINGS = {
-    "available": "OK: working normally",
-    "issue": "Issue: errors on some files, data still getting through",
+    "available": "OK: no alarms",
+    "issue": "Issue: errors, data still flowing",
     "outage": "Outage: data is not getting through this step",
-    "nodata": "Not checked yet: the health check has not run for this mission",
+    "nodata": "No data: the reconciliation has not run for this mission",
     "off": "Not used: this mission does not have this step",
 }
 
@@ -440,9 +433,7 @@ COUNT_METRICS = {
 }
 DEFAULT_RECONCILIATION_PERIOD = 3600
 METRIC_DATA_BATCH = 500  # GetMetricData accepts at most 500 queries per call
-QUIET_DAY_NOTE = (
-    "No alarm: a quiet day and a stopped uploader look the same to the pipeline"
-)
+QUIET_DAY_NOTE = "Not an alarm: a quiet day and a stopped uploader look the same"
 
 
 @dataclass
@@ -1373,31 +1364,26 @@ def _join_names(names: list[str]) -> str:
 
 
 def verdict(snapshot: Snapshot) -> str:
-    """One sentence a manager can read in a meeting."""
+    """One line: which missions have problems, and for how long."""
     missions = snapshot.missions
     now = snapshot.generated
     broken = [m for m in missions if m.status in ("issue", "outage")]
     if not broken:
         count = len(missions)
         if count == 1:
-            return f"{missions[0].workspace.name} is receiving and processing data."
-        return f"All {count} missions are receiving and processing data."
+            return f"{missions[0].workspace.name}: OK."
+        return f"All {count} missions OK."
     parts = []
     for mission in broken:
         ago = _ago(mission.since, now)
         for_how_long = f" for {ago}" if ago and ago != "just now" else ""
         if mission.status == "outage":
-            parts.append(
-                f"{mission.workspace.name} has not been getting data through{for_how_long}."
-            )
+            parts.append(f"{mission.workspace.name}: outage{for_how_long}.")
         else:
-            parts.append(
-                f"{mission.workspace.name} has errors (data still flowing){for_how_long}."
-            )
+            parts.append(f"{mission.workspace.name}: issue{for_how_long}.")
     fine = [m.workspace.name for m in missions if m.status not in ("issue", "outage")]
     if fine:
-        verb = "is" if len(fine) == 1 else "are"
-        parts.append(f"{_join_names(fine)} {verb} fine.")
+        parts.append(f"{_join_names(fine)}: OK.")
     return " ".join(parts)
 
 
@@ -1414,7 +1400,7 @@ def render_band(snapshot: Snapshot, palette: dict[str, str]) -> str:
     band = (
         f'<div class="band {overall}">{_glyph(overall, palette, 24)}'
         f'<div class="verdict">{html.escape(verdict(snapshot))}'
-        f'<div class="checked">Checked {_when(now, now)} · refreshes with the dashboard'
+        f'<div class="checked">Checked {_when(now, now)}'
         "</div></div></div>"
     )
     problems = []
@@ -1452,13 +1438,13 @@ def mission_subtitle(mission: Mission, now: dt.datetime) -> str:
     """Plain text for the group header: the problem and how long, or all clear."""
     not_checked = [s for s in mission.stages if s.status == "nodata"]
     if mission.status == "available":
-        text = "Data flowing normally"
+        text = "OK"
         if not_checked:
             n = len(not_checked)
-            text += f" · {n} check{'' if n == 1 else 's'} not active yet"
+            text += f" · {n} step{'' if n == 1 else 's'} with no data yet"
         return text
     if mission.status == "nodata":
-        return "Not reporting yet: the health check has not run for this mission"
+        return "No data yet: the reconciliation has not run for this mission"
     if mission.status == "off":
         return "No steps reporting"
     firing = mission.firing_stages
@@ -1515,7 +1501,7 @@ def render_counts(mission: Mission) -> str:
         else:
             segments.append(html.escape(text))
     return (
-        '<div class="gcounts" title="Counted by the latest health-check run">'
+        '<div class="gcounts" title="From the latest reconciliation run">'
         f"Last 24 h: {' · '.join(segments)}</div>"
     )
 
@@ -1536,10 +1522,7 @@ def render_mission(
                 render_incident(alarm, mission, region, now) for alarm in stage.firing
             )
         elif stage.status == "nodata":
-            right = (
-                '<span class="note">The health check has not reported for this '
-                "mission yet.</span>"
-            )
+            right = '<span class="note">No data yet.</span>'
         rows.append(
             f'<div class="row"><span class="g">{_glyph(stage.status, palette, 16)}</span>'
             f'<span class="name" title="{html.escape(stage.info.technical)}">'
@@ -1549,14 +1532,14 @@ def render_mission(
             f'<span class="right">{right}</span></div>'
         )
     if unused:
-        verb = "is" if len(unused) == 1 else "are"
         rows.append(
-            f'<div class="unused">{html.escape(_join_names(unused))} {verb} not part '
-            "of this mission's pipeline.</div>"
+            f'<div class="unused">Not used by this mission: '
+            f"{html.escape(_join_names(unused))}.</div>"
         )
     header_links = [
         Link(
-            "Graphs", _console_dashboard_url(region, mission.workspace.dashboard_name)
+            "Dashboard",
+            _console_dashboard_url(region, mission.workspace.dashboard_name),
         ),
         Link(
             "All alarms",
@@ -1583,7 +1566,7 @@ def render_mission(
 def render_events(snapshot: Snapshot, region: str) -> str:
     now = snapshot.generated
     if not snapshot.events:
-        return '<p class="muted">Nothing has gone wrong in the last two weeks.</p>'
+        return '<p class="muted">No events in the last 14 days.</p>'
     out = []
     for event in snapshot.events:
         alarm = event.alarm
@@ -1594,7 +1577,7 @@ def render_events(snapshot: Snapshot, region: str) -> str:
         else:
             # Open incident whose alarm has since gone to INSUFFICIENT_DATA:
             # unresolved, but not a confirmed issue or outage right now.
-            status, label = "nodata", "Not checked yet"
+            status, label = "nodata", STATUS_LABELS["nodata"]
         if event.ongoing:
             when = f"Ongoing · {_ago(event.start, now)}"
             when_title = f"since {_when(event.start, now)}"
@@ -1644,15 +1627,13 @@ def render(snapshot: Snapshot, theme: str, region: str, contact: str = "") -> st
         parts.extend(render_mission(m, palette, region, now) for m in snapshot.missions)
         parts.append("<h2>Recent events</h2>")
         parts.append(
-            '<p class="muted" style="margin:0 0 6px">What has gone wrong in the last '
-            "14 days, newest first. Ongoing problems are also shown in the mission "
-            "list above.</p>"
+            '<p class="muted" style="margin:0 0 6px">Last 14 days, newest first.</p>'
         )
         parts.append(render_events(snapshot, region))
     else:
         parts.append(
-            f'<div class="empty">No mission pipelines are reporting for {env_name} '
-            "yet. A mission appears here once its pipeline health alarms "
+            f'<div class="empty">No missions are reporting for {env_name} yet. '
+            "A mission appears here once its pipeline health alarms "
             "(<code>&lt;env&gt;&lt;mission&gt;-pipeline-*</code>) exist.</div>"
         )
         parts.append(
@@ -1660,9 +1641,7 @@ def render(snapshot: Snapshot, theme: str, region: str, contact: str = "") -> st
         )
         parts.append(render_legend(palette))
     if contact:
-        parts.append(
-            f'<p class="contact">Questions about an outage: {html.escape(contact)}</p>'
-        )
+        parts.append(f'<p class="contact">Contact: {html.escape(contact)}</p>')
     parts.append("</div></div>")
     return "".join(parts)
 

@@ -400,12 +400,10 @@ class ClassificationTests(unittest.TestCase):
         snap = snapshot()
         (queue,) = stage(mission(snap, "HERMES"), "notification").firing
         self.assertEqual(
-            widget.headline(queue), "The CRAFT download queue is not being emptied"
+            widget.headline(queue), "CRAFT download queue is not being read"
         )
         (logs,) = stage(mission(snap, "PADRE"), "processing").firing
-        self.assertEqual(
-            widget.headline(logs), "Processing failed on some files, data still flowing"
-        )
+        self.assertEqual(widget.headline(logs), "Processing errors on some files")
 
 
 class StatusTests(unittest.TestCase):
@@ -438,7 +436,7 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(stage(gdctb, "processing").status, "available")
         self.assertEqual(
             widget.mission_subtitle(gdctb, NOW),
-            "Data flowing normally · 2 checks not active yet",
+            "OK · 2 steps with no data yet",
         )
         padre = mission(snap, "PADRE")
         self.assertEqual(stage(padre, "processing").since, hours_ago(4.5))
@@ -492,28 +490,24 @@ class WordsTests(unittest.TestCase):
     def test_verdict(self):
         self.assertEqual(
             widget.verdict(snapshot()),
-            "HERMES has not been getting data through for 8 days. "
-            "PADRE has errors (data still flowing) for 4 h 30 min. "
-            "GDC-Trailblazer, iMPAX and SWxSOC Pipeline are fine.",
+            "HERMES: outage for 8 days. PADRE: issue for 4 h 30 min. "
+            "GDC-Trailblazer, iMPAX and SWxSOC Pipeline: OK.",
         )
-        self.assertEqual(
-            widget.verdict(snapshot("dev")), "Demo is receiving and processing data."
-        )
+        self.assertEqual(widget.verdict(snapshot("dev")), "Demo: OK.")
 
     def test_mission_subtitles(self):
         snap = snapshot()
         self.assertEqual(
             widget.mission_subtitle(mission(snap, "HERMES"), NOW),
-            "Outage · Files arrived but were not sorted into instrument buckets "
-            "· 8 days · +1 more",
+            "Outage · Files in the incoming bucket were not sorted · 8 days · +1 more",
         )
         self.assertEqual(
             widget.mission_subtitle(mission(snap, "PADRE"), NOW),
-            "Issue · Processing failed on some files, data still flowing · 4 h 30 min",
+            "Issue · Processing errors on some files · 4 h 30 min",
         )
         self.assertEqual(
             widget.mission_subtitle(mission(snap, "iMPAX"), NOW),
-            "Data flowing normally",
+            "OK",
         )
 
     def test_measure_reads_the_datapoint(self):
@@ -981,7 +975,7 @@ class InsufficientDataEventTests(unittest.TestCase):
         self.assertEqual(event.start, hours_ago(3))
         page = widget.render(snap, "dark", REGION)
         self.assertIn(
-            '<span class="st-nodata">Not checked yet</span> · PADRE · Processing', page
+            '<span class="st-nodata">No data</span> · PADRE · Processing', page
         )
         self.assertNotIn('<span class="st-outage">Outage</span> · PADRE', page)
         self.assertEqual(
@@ -997,14 +991,11 @@ class RenderTests(unittest.TestCase):
             self.assertIn("cwdb-no-default-styles", page)
             self.assertIn("<h1>Production Pipeline Status</h1>", page)
             self.assertIn(
-                "HERMES has not been getting data through for 8 days. PADRE has errors "
-                "(data still flowing) for 4 h 30 min. GDC-Trailblazer, iMPAX and SWxSOC "
-                "Pipeline are fine.",
+                "HERMES: outage for 8 days. PADRE: issue for 4 h 30 min. "
+                "GDC-Trailblazer, iMPAX and SWxSOC Pipeline: OK.",
                 page,
             )
-            self.assertIn(
-                "Checked Nov 18, 18:40 UTC · refreshes with the dashboard", page
-            )
+            self.assertIn("Checked Nov 18, 18:40 UTC", page)
             for name in (
                 "PADRE",
                 "HERMES",
@@ -1015,8 +1006,8 @@ class RenderTests(unittest.TestCase):
                 self.assertIn(f'<div class="gname">{name}</div>', page)
             # Problem list under the verdict, worst first.
             self.assertLess(
-                page.index("Arrival: Files arrived but were not sorted"),
-                page.index("Processing: Processing failed on some files"),
+                page.index("Landing: Files in the incoming bucket were not sorted"),
+                page.index("Processing: Processing errors on some files"),
             )
             self.assertIn("Recent events", page)
             self.assertIn("Ongoing · 4 h 30 min", page)
@@ -1030,18 +1021,18 @@ class RenderTests(unittest.TestCase):
             page.index('<div class="gname">HERMES</div>'),
             page.index('<div class="gname">PADRE</div>'),
         )
-        self.assertIn("Daily files is not part of this mission's pipeline.", page)
+        self.assertIn("Not used by this mission: Concatenation.", page)
         self.assertIn("Started 4 h 30 min ago (Nov 18, 14:10 UTC)", page)
         self.assertIn('<summary class="pill">What to do</summary>', page)
         self.assertIn("Open the Processing log filtered to the error lines", page)
-        self.assertIn('title="OK: working normally"', page)
-        self.assertIn("The health check has not reported for this mission yet.", page)
+        self.assertIn('title="OK: no alarms"', page)
+        self.assertIn("No data yet.</span>", page)
         self.assertIn('title="Reconciliation"', page)
 
     def test_counts_line_under_each_mission_header(self):
         page = widget.render(snapshot(), "dark", REGION)
         self.assertIn(
-            '<div class="gcounts" title="Counted by the latest health-check run">'
+            '<div class="gcounts" title="From the latest reconciliation run">'
             "Last 24 h: 142 files arrived · 140 checked · 0 missing records · "
             "2 failed processing</div>",
             page,
@@ -1055,8 +1046,8 @@ class RenderTests(unittest.TestCase):
         )
         # A quiet day is not a status: muted, with the caveat as a tooltip.
         self.assertIn(
-            '<span class="quiet" title="No alarm: a quiet day and a stopped uploader '
-            'look the same to the pipeline">0 files arrived</span> · 0 checked · '
+            '<span class="quiet" title="Not an alarm: a quiet day and a stopped uploader '
+            'look the same">0 files arrived</span> · 0 checked · '
             "0 missing records · 0 failed processing",
             page,
         )
@@ -1072,7 +1063,7 @@ class RenderTests(unittest.TestCase):
         self.assertLess(
             page.index('class="legend"'), page.index('<details class="group"')
         )
-        self.assertIn("<b>Not checked yet</b>", page)
+        self.assertIn("<b>No data</b>", page)
 
     def test_links_point_at_the_console_region(self):
         page = widget.render(snapshot(), "dark", "us-west-2")
@@ -1111,13 +1102,13 @@ class RenderTests(unittest.TestCase):
         )
         self.assertIn('<h1 class="sub">Development Pipeline Status</h1>', page)
         self.assertIn('<p class="subtitle">Development environment</p>', page)
-        self.assertIn("Questions about an outage: #swxsoc-ops on Mattermost", page)
-        self.assertIn("Demo is receiving and processing data.", page)
-        self.assertIn("Nothing has gone wrong in the last two weeks.", page)
+        self.assertIn("Contact: #swxsoc-ops on Mattermost", page)
+        self.assertIn("Demo: OK.", page)
+        self.assertIn("No events in the last 14 days.", page)
 
     def test_empty_environment(self):
         page = widget.render(snapshot("dev", FakeCloudWatch(alarms=[])), "dark", REGION)
-        self.assertIn("No mission pipelines are reporting for Development yet", page)
+        self.assertIn("No missions are reporting for Development yet", page)
         self.assertNotIn("Recent events", page)
 
 
