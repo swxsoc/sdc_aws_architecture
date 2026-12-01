@@ -103,6 +103,17 @@ variable "pipeline_status_log_retention_days" {
 
 variable "pipeline_status_contact" {
   type        = string
-  description = "Where to ask about an outage, shown at the foot of the status dashboard (for example a Mattermost channel or an email address); empty hides the line"
+  description = "Who to contact about the pipeline, shown as a \"Contact: ...\" line at the foot of the status dashboard (for example a Mattermost channel name or an email address). Empty hides the line unless pipeline_status_contact_url is set. Not set in the repository; pass it at apply time."
   default     = ""
+}
+
+variable "pipeline_status_contact_url" {
+  type        = string
+  description = "https URL the contact line links to (for example the Mattermost channel). Shown as the link text when pipeline_status_contact is empty. Not set in the repository; pass it at apply time."
+  default     = ""
+
+  validation {
+    condition     = var.pipeline_status_contact_url == "" || startswith(var.pipeline_status_contact_url, "https://")
+    error_message = "pipeline_status_contact_url must be empty or start with https://."
+  }
 }

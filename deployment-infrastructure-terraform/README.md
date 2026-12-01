@@ -261,7 +261,7 @@ widget, each a CloudWatch custom widget rendered by the
 
 The widget derives the status from the `<env><mission-slug>-pipeline-*`
 alarms, and adds one "Last 24 h: N files arrived · N checked · N missing
-records · N failed processing" line per mission from the health check's
+records · N failed processing" line per mission from the reconciliation run's
 `SWxSOC/Pipeline/<env>-<mission-slug>` metrics (one `GetMetricData` call per
 environment; the page renders without the line when they are absent). The
 Lambda's role may only `cloudwatch:DescribeAlarms`,

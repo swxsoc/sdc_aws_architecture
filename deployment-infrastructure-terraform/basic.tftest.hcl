@@ -321,6 +321,7 @@ run "plan_pipeline_status_dashboard" {
     pipeline_status_history_days      = 7
     pipeline_status_widget_height     = 30
     pipeline_status_contact           = "#swxsoc-ops on Mattermost"
+    pipeline_status_contact_url       = "https://chat.example.org/team/channels/swxsoc-ops"
   }
 
   override_data {
@@ -361,6 +362,7 @@ run "plan_pipeline_status_dashboard" {
       resource.aws_lambda_function.pipeline_status_widget[0].environment[0].variables["CONSOLE_REGION"] == "us-east-1" &&
       resource.aws_lambda_function.pipeline_status_widget[0].environment[0].variables["HISTORY_DAYS"] == "7" &&
       resource.aws_lambda_function.pipeline_status_widget[0].environment[0].variables["STATUS_CONTACT"] == "#swxsoc-ops on Mattermost" &&
+      resource.aws_lambda_function.pipeline_status_widget[0].environment[0].variables["STATUS_CONTACT_URL"] == "https://chat.example.org/team/channels/swxsoc-ops" &&
       resource.aws_lambda_function.pipeline_status_widget[0].tags["Service"] == "pipeline-status"
     )
     error_message = "The status widget must be the arm64 Python 3.12 widget.handler function with the console region and history window in its environment."
@@ -458,6 +460,7 @@ run "reject_fractional_status_dashboard_sizes" {
     adopt_existing_codebuild_projects = false
     pipeline_status_history_days      = 1.5
     pipeline_status_widget_height     = 24.5
+    pipeline_status_contact_url       = "chat.example.org/team/channels/swxsoc-ops"
   }
 
   override_data {
@@ -491,5 +494,6 @@ run "reject_fractional_status_dashboard_sizes" {
   expect_failures = [
     var.pipeline_status_history_days,
     var.pipeline_status_widget_height,
+    var.pipeline_status_contact_url,
   ]
 }
