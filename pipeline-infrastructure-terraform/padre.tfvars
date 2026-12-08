@@ -74,6 +74,13 @@ comms_platform = "slack"
 rds_additional_security_group_ids = ["sg-002dbe7887ac759c5"] # Grafana EC2 webDMZ
 rds_operator_prefix_list_name     = "swxsoc-rds-operator-access"
 
+# Production database sizing for the copy of padre_measures_table into
+# Postgres. Applies to prod-padre only; dev-padre stays on db.t4g.micro.
+# The class change restarts the database, so apply prod-padre in an announced
+# window: with rds_apply_immediately the apply is the outage.
+rds_production_instance_class = "db.t4g.small"
+rds_apply_immediately         = true
+
 # Staged secret migration: keep the processing Lambda on the existing
 # value-bearing Grafana secret until swxsoc/<env>/padre/processing/grafana
 # exists. Remove this override after the mission-first copy is verified.

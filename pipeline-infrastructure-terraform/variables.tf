@@ -379,6 +379,18 @@ variable "rds_engine_version" {
   default     = "14.12"
 }
 
+variable "rds_production_instance_class" {
+  type        = string
+  description = "Instance class of this mission's production RDS instance. Development workspaces always use db.t4g.micro. Changing it restarts the database; see rds_apply_immediately for when."
+  default     = "db.t4g.micro"
+}
+
+variable "rds_apply_immediately" {
+  type        = bool
+  description = "Whether a change to the RDS instance is made during the apply instead of in its next maintenance window. A class change restarts the database either way."
+  default     = false
+}
+
 // Pipeline health: alarms, dashboard and reconciliation for every workspace.
 // Everything these gate is additive; defaults create the monitoring but
 // deliver nothing until a mission opts in to a destination.

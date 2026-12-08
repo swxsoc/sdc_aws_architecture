@@ -204,6 +204,12 @@ resource "aws_security_group" "rds_sg" {
   }
 }
 
+// Only a production database is sized up. Every development database stays
+// on the smallest class, whatever the mission's tfvars say.
+locals {
+  rds_instance_class = local.is_production ? var.rds_production_instance_class : "db.t4g.micro"
+}
+
 // Create the RDS instance
 resource "aws_db_instance" "rds_instance" {
   identifier        = "${local.environment_slug}-${local.mission_slug}-cdftracker-db"
@@ -211,8 +217,12 @@ resource "aws_db_instance" "rds_instance" {
   storage_type      = "gp2"
   engine            = "postgres"
   engine_version    = var.rds_engine_version
-  instance_class    = "db.t4g.micro"
+  instance_class    = local.rds_instance_class
   db_name           = local.is_production ? "${var.mission_name}_db" : "dev_${var.mission_name}_db"
+
+  # A class change restarts the database. false queues it for the instance's
+  # weekly maintenance window; true makes the apply itself the outage.
+  apply_immediately = var.rds_apply_immediately
 
   username = "cdftracker_user"
   password = random_password.password.result
@@ -241,7 +251,6 @@ resource "aws_db_instance" "rds_instance" {
   lifecycle {
     ignore_changes = [
       engine_version, # Ignore changes to the engine version
-      instance_class, # Ignore changes to the instance class
       identifier,     # Keep each live database's generated identifier
     ]
   }

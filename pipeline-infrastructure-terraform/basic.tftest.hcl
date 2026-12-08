@@ -1188,6 +1188,7 @@ run "plan_rds_operator_prefix_list" {
     adopt_existing_lambda_log_groups     = false
     sf_image_tag                         = "test-immutable-sha"
     rds_operator_prefix_list_name        = "swxsoc-rds-operator-access"
+    rds_production_instance_class        = "db.t4g.small"
   }
 
   override_data {
@@ -1248,6 +1249,11 @@ run "plan_rds_operator_prefix_list" {
       if length(coalesce(rule.cidr_blocks, [])) > 0
     ]) == 0
     error_message = "No operator CIDR blocks should be written into the RDS security group from this repository."
+  }
+
+  assert {
+    condition     = resource.aws_db_instance.rds_instance.instance_class == "db.t4g.micro"
+    error_message = "Production database sizing must not reach a development workspace."
   }
 }
 
