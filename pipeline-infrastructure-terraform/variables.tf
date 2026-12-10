@@ -416,7 +416,9 @@ variable "timeseries_database_max_allocated_storage" {
   default     = 200
 
   validation {
-    condition     = var.timeseries_database_max_allocated_storage >= ceil(var.timeseries_database_allocated_storage * 1.1)
+    # Whole-number arithmetic: 10 * maximum >= 11 * allocated is the 10% rule
+    # without the rounding a multiplication by 1.1 brings.
+    condition     = var.timeseries_database_max_allocated_storage * 10 >= var.timeseries_database_allocated_storage * 11
     error_message = "timeseries_database_max_allocated_storage must be at least 10% above timeseries_database_allocated_storage, which RDS requires for storage autoscaling."
   }
 }
