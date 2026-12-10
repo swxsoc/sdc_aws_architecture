@@ -217,8 +217,10 @@ resource "aws_db_instance" "rds_instance" {
   username = "cdftracker_user"
   password = random_password.password.result
 
-  parameter_group_name = "default.postgres14"
-  skip_final_snapshot  = true
+  # No parameter group is named here, so each instance uses the default group
+  # of whatever major version it is running. A pinned default.postgres14 would
+  # be refused by an instance that has been upgraded.
+  skip_final_snapshot = true
 
   multi_az                   = false
   publicly_accessible        = true
@@ -240,7 +242,7 @@ resource "aws_db_instance" "rds_instance" {
   # deterministic name above.
   lifecycle {
     ignore_changes = [
-      engine_version, # Ignore changes to the engine version
+      engine_version, # Upgrades are done outside Terraform; the variable only sets a new instance's version
       instance_class, # Ignore changes to the instance class
       identifier,     # Keep each live database's generated identifier
     ]

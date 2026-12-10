@@ -137,6 +137,11 @@ run "plan_production_pipeline" {
     )
     error_message = "A mission gets no time-series database unless it turns the flag on."
   }
+
+  assert {
+    condition     = resource.aws_db_instance.rds_instance.engine_version == "17"
+    error_message = "A new MetaTracker database should be created on Postgres 17 unless its mission sets another version."
+  }
 }
 
 # A mission that turns the flag on gets a second, hardened Postgres instance
