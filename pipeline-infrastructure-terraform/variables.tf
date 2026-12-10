@@ -375,8 +375,8 @@ variable "rds_operator_prefix_list_name" {
 
 variable "rds_engine_version" {
   type        = string
-  description = "Postgres engine version for the RDS instance"
-  default     = "14.12"
+  description = "Postgres version a new MetaTracker RDS instance is created with. A major version alone, such as 17, takes the minor version RDS currently offers. An existing instance ignores this: upgrades are done outside Terraform."
+  default     = "17"
 }
 
 // Time-series database: an optional second Postgres instance, production only.

@@ -88,8 +88,9 @@ lambda_vpc_subnet_ids = ["subnet-0972d4965ef8eb1e8", "subnet-0e24325c69b9a1f74"]
 rds_additional_security_group_ids = ["sg-002dbe7887ac759c5"] # Grafana EC2 webDMZ
 rds_operator_prefix_list_name     = "swxsoc-rds-operator-access"
 
-# RDS engine version (must exist in target region)
-rds_engine_version = "14.21"
+# Postgres version a new database is created with. A live database ignores
+# this setting: version upgrades are done outside Terraform.
+rds_engine_version = "17"
 
 # Mission images are available in the private ECR repositories. CodeBuild
 # supplies immutable *_image_tag values. A manual apply must pass those tag
