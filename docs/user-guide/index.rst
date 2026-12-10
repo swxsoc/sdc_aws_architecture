@@ -142,6 +142,7 @@ Where to go from here:
 
    terraform-overview
    timestream-overview
+   timeseries-database
    docker-overview
    iam-overview
    aws-tag-overview

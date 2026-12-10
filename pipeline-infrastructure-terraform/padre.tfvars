@@ -74,6 +74,11 @@ comms_platform = "slack"
 rds_additional_security_group_ids = ["sg-002dbe7887ac759c5"] # Grafana EC2 webDMZ
 rds_operator_prefix_list_name     = "swxsoc-rds-operator-access"
 
+# A separate Postgres instance for PADRE's time-series data, so it stays out
+# of the MetaTracker database. Created in prod-padre only. The MCP server reads
+# it as mcp_readonly; see docs/user-guide/timeseries-database.rst.
+enable_timeseries_database = true
+
 # Staged secret migration: keep the processing Lambda on the existing
 # value-bearing Grafana secret until swxsoc/<env>/padre/processing/grafana
 # exists. Remove this override after the mission-first copy is verified.

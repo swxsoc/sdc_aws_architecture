@@ -1188,6 +1188,7 @@ run "plan_rds_operator_prefix_list" {
     adopt_existing_lambda_log_groups     = false
     sf_image_tag                         = "test-immutable-sha"
     rds_operator_prefix_list_name        = "swxsoc-rds-operator-access"
+    enable_timeseries_database           = true
   }
 
   override_data {
@@ -1248,6 +1249,14 @@ run "plan_rds_operator_prefix_list" {
       if length(coalesce(rule.cidr_blocks, [])) > 0
     ]) == 0
     error_message = "No operator CIDR blocks should be written into the RDS security group from this repository."
+  }
+
+  assert {
+    condition = (
+      length(resource.aws_db_instance.timeseries) == 0 &&
+      length(resource.aws_secretsmanager_secret.timeseries_readonly) == 0
+    )
+    error_message = "A development workspace must not create the time-series database, even with the flag on."
   }
 }
 

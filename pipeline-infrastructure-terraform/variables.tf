@@ -379,6 +379,50 @@ variable "rds_engine_version" {
   default     = "14.12"
 }
 
+// Time-series database: an optional second Postgres instance, production only.
+
+variable "enable_timeseries_database" {
+  type        = bool
+  description = "Whether this mission gets a separate Postgres instance for time-series data, with its own security group, owner secret and read-only secret. It is created only in a prod-* workspace; a development workspace ignores the flag."
+  default     = false
+}
+
+variable "timeseries_database_engine_version" {
+  type        = string
+  description = "Postgres version of the time-series database. A major version alone, such as 17, takes the minor version RDS currently offers and follows minor upgrades."
+  default     = "17"
+}
+
+variable "timeseries_database_instance_class" {
+  type        = string
+  description = "Instance class of the time-series database."
+  default     = "db.t4g.small"
+}
+
+variable "timeseries_database_allocated_storage" {
+  type        = number
+  description = "Storage in GiB the time-series database is created with."
+  default     = 50
+
+  validation {
+    condition     = var.timeseries_database_allocated_storage >= 20
+    error_message = "timeseries_database_allocated_storage must be at least 20 GiB, the smallest gp3 volume RDS offers."
+  }
+}
+
+variable "timeseries_database_max_allocated_storage" {
+  type        = number
+  description = "Ceiling in GiB for storage autoscaling on the time-series database, at least 10% above timeseries_database_allocated_storage. RDS grows the volume as it fills and never shrinks it."
+  default     = 200
+
+  validation {
+    # Whole-number arithmetic: 10 * maximum >= 11 * allocated is the 10% rule
+    # without the rounding a multiplication by 1.1 brings.
+    condition     = var.timeseries_database_max_allocated_storage * 10 >= var.timeseries_database_allocated_storage * 11
+    error_message = "timeseries_database_max_allocated_storage must be at least 10% above timeseries_database_allocated_storage, which RDS requires for storage autoscaling."
+  }
+}
+
 // Pipeline health: alarms, dashboard and reconciliation for every workspace.
 // Everything these gate is additive; defaults create the monitoring but
 // deliver nothing until a mission opts in to a destination.
