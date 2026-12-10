@@ -412,12 +412,12 @@ variable "timeseries_database_allocated_storage" {
 
 variable "timeseries_database_max_allocated_storage" {
   type        = number
-  description = "Ceiling in GiB for storage autoscaling on the time-series database. RDS grows the volume as it fills and never shrinks it."
+  description = "Ceiling in GiB for storage autoscaling on the time-series database, at least 10% above timeseries_database_allocated_storage. RDS grows the volume as it fills and never shrinks it."
   default     = 200
 
   validation {
-    condition     = var.timeseries_database_max_allocated_storage > var.timeseries_database_allocated_storage
-    error_message = "timeseries_database_max_allocated_storage must be above timeseries_database_allocated_storage."
+    condition     = var.timeseries_database_max_allocated_storage >= ceil(var.timeseries_database_allocated_storage * 1.1)
+    error_message = "timeseries_database_max_allocated_storage must be at least 10% above timeseries_database_allocated_storage, which RDS requires for storage autoscaling."
   }
 }
 
