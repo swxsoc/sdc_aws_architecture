@@ -46,7 +46,7 @@ resource "aws_security_group" "timeseries_db_sg" {
     security_groups = [aws_security_group.lambda_sg.id]
   }
 
-  # Readers outside the VPC, such as the MCP server, come in through the same
+  # Readers outside the VPC, such as an on-premises MCP server, come in through the same
   # operator prefix list as the MetaTracker database. Its entries are kept
   # outside this repository.
   dynamic "ingress" {
@@ -57,6 +57,19 @@ resource "aws_security_group" "timeseries_db_sg" {
       to_port         = 5432
       protocol        = "tcp"
       prefix_list_ids = [ingress.value.id]
+    }
+  }
+
+  # The mission's MCP server host, when it has one (mcp_server.tf), reads the
+  # database from inside the VPC.
+  dynamic "ingress" {
+    for_each = aws_security_group.mcp_server
+    content {
+      description     = "MCP server host"
+      from_port       = 5432
+      to_port         = 5432
+      protocol        = "tcp"
+      security_groups = [ingress.value.id]
     }
   }
 
@@ -93,7 +106,7 @@ resource "aws_db_instance" "timeseries" {
   username = local.timeseries_admin_username
   password = random_password.timeseries_admin[0].result
 
-  # The MCP server sits outside the VPC, so the instance has a public
+  # Operators and an on-premises MCP server sit outside the VPC, so the instance has a public
   # endpoint. The security group above is what limits who can reach it.
   publicly_accessible    = true
   multi_az               = false

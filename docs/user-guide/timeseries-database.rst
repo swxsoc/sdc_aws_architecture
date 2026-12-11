@@ -29,8 +29,10 @@ For ``prod-padre`` the names are:
 - **Database** ``padre_timeseries``, owned by ``timeseries_admin``.
 - **Security group** that admits port 5432 from the mission Lambdas and from
   the operator prefix list named by ``rds_operator_prefix_list_name``. The
-  instance has a public endpoint because the MCP server is outside the VPC;
-  the security group is what limits who can reach it.
+  instance has a public endpoint because operators and an on-premises MCP
+  server are outside the VPC; the security group is what limits who can reach
+  it. A mission with ``enable_mcp_server`` also admits that host's security
+  group; see :ref:`mcp-server`.
 - **Secret** ``swxsoc/prod/padre/timeseries/rds``: the owner's credentials.
 - **Secret** ``swxsoc/prod/padre/timeseries/mcp-readonly``: the read-only
   role's credentials, for the MCP server.

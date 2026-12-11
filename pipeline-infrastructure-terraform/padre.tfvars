@@ -79,6 +79,19 @@ rds_operator_prefix_list_name     = "swxsoc-rds-operator-access"
 # it as mcp_readonly; see docs/user-guide/timeseries-database.rst.
 enable_timeseries_database = true
 
+# The PADRE MCP server: one EC2 host in prod-padre that runs the server's
+# Docker Compose stack and reads the time-series database as mcp_readonly.
+# See docs/user-guide/mcp-server.rst for the apply and deploy order.
+enable_mcp_server               = true
+mcp_server_repository_url       = "git@github.com:PADRESat/NASA-MCP-Server.git"
+mcp_server_oauth_allowed_groups = ["PADRESat"] # GitHub organizations whose members may sign in
+mcp_server_hostname             = "mcp.padre.swsoc.smce.nasa.gov"
+
+# Set once the certificate for the hostname is issued; the load balancer is
+# created then. Nobody can reach it until an ingress range is listed.
+mcp_server_certificate_arn     = ""
+mcp_server_ingress_cidr_blocks = []
+
 # Staged secret migration: keep the processing Lambda on the existing
 # value-bearing Grafana secret until swxsoc/<env>/padre/processing/grafana
 # exists. Remove this override after the mission-first copy is verified.

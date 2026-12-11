@@ -423,6 +423,119 @@ variable "timeseries_database_max_allocated_storage" {
   }
 }
 
+// MCP server: an optional EC2 host for the mission's MCP server, production only.
+
+variable "enable_mcp_server" {
+  type        = bool
+  description = "Whether this mission gets an MCP server host: one EC2 instance running the server's Docker Compose stack, its secrets, a deploy SSM document and, once mcp_server_hostname and mcp_server_certificate_arn are set, a load balancer. It is created only in a prod-* workspace and needs enable_timeseries_database, the database it reads."
+  default     = false
+}
+
+variable "mcp_server_instance_type" {
+  type        = string
+  description = "Instance type of the MCP server host. Its architecture must match mcp_server_architecture."
+  default     = "t4g.small"
+}
+
+variable "mcp_server_architecture" {
+  type        = string
+  description = "CPU architecture of the MCP server host's Amazon Linux 2023 image: arm64 for Graviton types such as t4g, x86_64 otherwise."
+  default     = "arm64"
+
+  validation {
+    condition     = contains(["arm64", "x86_64"], var.mcp_server_architecture)
+    error_message = "mcp_server_architecture must be arm64 or x86_64."
+  }
+}
+
+variable "mcp_server_root_volume_size" {
+  type        = number
+  description = "Size in GiB of the MCP server host's root volume, which holds the Docker images and the token-store database."
+  default     = 30
+
+  validation {
+    condition     = var.mcp_server_root_volume_size >= 20
+    error_message = "mcp_server_root_volume_size must be at least 20 GiB to hold the operating system and the server's images."
+  }
+}
+
+variable "mcp_server_availability_zone" {
+  type        = string
+  description = "Availability zone of the MCP server host, which must offer mcp_server_instance_type. Empty uses zone a of the deployment region."
+  default     = ""
+}
+
+variable "mcp_server_repository_url" {
+  type        = string
+  description = "SSH URL of the MCP server repository the host deploys from, such as git@github.com:<org>/<repo>.git. The host reads it with the deploy key in the mcp/deploy-key secret."
+  default     = ""
+}
+
+variable "mcp_server_default_ref" {
+  type        = string
+  description = "Branch, tag or commit the deploy document installs when it is run without a ref."
+  default     = "master"
+}
+
+variable "mcp_server_enabled_tools" {
+  type        = list(string)
+  description = "The server's ENABLED_TOOLS: the tool directories it loads."
+  default     = ["execute_sql", "make_plot", "mission_assistant"]
+}
+
+variable "mcp_server_hostname" {
+  type        = string
+  description = "DNS name the MCP server is served at, without a scheme. The OAuth callback is https://<hostname>/mcp/auth/callback."
+  default     = ""
+}
+
+variable "mcp_server_certificate_arn" {
+  type        = string
+  description = "ARN of the issued ACM certificate for mcp_server_hostname. The load balancer is created once this and mcp_server_hostname are set."
+  default     = ""
+}
+
+variable "mcp_server_route53_zone_id" {
+  type        = string
+  description = "Route 53 hosted zone to create the alias record for mcp_server_hostname in. Empty creates no record, for a zone managed elsewhere."
+  default     = ""
+}
+
+variable "mcp_server_ingress_cidr_blocks" {
+  type        = list(string)
+  description = "Address ranges allowed to reach the MCP server load balancer on 443. Empty admits none; [\"0.0.0.0/0\"] opens it to the internet, leaving the server's OAuth login as the only gate."
+  default     = []
+}
+
+variable "mcp_server_ingress_prefix_list_ids" {
+  type        = list(string)
+  description = "Managed prefix lists allowed to reach the MCP server load balancer on 443."
+  default     = []
+}
+
+variable "mcp_server_oauth_provider_type" {
+  type        = string
+  description = "The server's OAUTH_PROVIDER_TYPE: github for a GitHub OAuth app, oidc for any OpenID Connect provider."
+  default     = "github"
+
+  validation {
+    condition     = contains(["github", "oidc"], var.mcp_server_oauth_provider_type)
+    error_message = "mcp_server_oauth_provider_type must be github or oidc."
+  }
+}
+
+variable "mcp_server_oauth_provider_url" {
+  type        = string
+  description = "The server's OAUTH_PROVIDER_URL."
+  default     = "https://github.com"
+}
+
+variable "mcp_server_oauth_allowed_groups" {
+  type        = list(string)
+  description = "The server's OAUTH_ALLOWED_GROUPS: a user must belong to one of these to sign in. For GitHub these are organization logins."
+  default     = []
+}
+
 // Pipeline health: alarms, dashboard and reconciliation for every workspace.
 // Everything these gate is additive; defaults create the monitoring but
 // deliver nothing until a mission opts in to a destination.
