@@ -80,7 +80,12 @@ image deployments use the base Terraform root and its ``default`` workspace
 instead, and are started by the dedicated
 ``build_swxsoc_sdc_aws_base_architecture`` project.
 
-Lambda image jobs must pass an immutable ``TAG`` and the ``LAMBDA_PIPELINE``.
+Lambda image jobs must pass an immutable ``TAG`` and the ``LAMBDA_PIPELINE``:
+``PROCESSING``, ``SORTING``, ``ARTIFACTS``, ``CONCATING`` or ``MCP`` for a
+mission workspace, ``EXECUTOR`` or ``ALERT`` for the base root. ``MCP`` deploys
+a mission's MCP server function, which exists only in a production workspace
+with ``enable_mcp_server`` and ``enable_mcp_lambda`` on; anywhere else the job
+says so and ends without deploying (see :ref:`mcp-server`).
 Mission image jobs must also pass an explicit ``CDK_ENVIRONMENT`` of
 ``DEVELOPMENT`` or ``PRODUCTION``; executor and alert jobs always use the base
 ``default`` workspace and need no environment override. CodeBuild creates a
@@ -91,7 +96,7 @@ their source and environment.
 
 Manual applies must pass immutable image-tag variables for every enabled
 private-ECR Lambda (``pf_image_tag``, ``sf_image_tag``, ``af_image_tag``,
-``cf_image_tag``, ``ef_image_tag``, or ``alert_image_tag`` as appropriate). Terraform rejects a
+``cf_image_tag``, ``mcp_image_tag``, ``ef_image_tag``, or ``alert_image_tag`` as appropriate). Terraform rejects a
 missing selection or the mutable ``latest`` tag. Review every plan before applying it. The project
 should use a CodeBuild managed Linux image that supports buildspec runtime
 selection for Python 3.12.
@@ -102,8 +107,9 @@ CodeBuild ownership
 The deployment root adopts all 33 existing CodeBuild projects through
 declarative ``import`` blocks and adds the dedicated
 ``build_swxsoc_sdc_aws_base_architecture`` project, the eight GDC
-Trailblazer (``gdctb``) projects, the five ``demo`` projects, and the
-``demo-smoke-test`` project, for 48 managed projects.
+Trailblazer (``gdctb``) projects, the five ``demo`` projects, the
+``demo-smoke-test`` project, and the PADRE MCP server image project
+(``build_padre_sdc_aws_mcp_server``), for 49 managed projects.
 It standardizes repository buildspecs, current managed images, Docker
 privileged mode for container builds, concurrency, GitHub status reporting,
 explicit 90-day log groups, and cost tags. The 25 existing service roles are
@@ -112,7 +118,8 @@ policy while its legacy policies stay in place until retired separately.
 Architecture webhooks run pull-request validation only. Main and tag events on
 image repositories build the image and explicitly start the matching
 architecture project; the executor and alert images start the base
-architecture project.
+architecture project. The MCP server repository's default branch is
+``master``, and only its release tags push an image and start a deployment.
 
 The eleven ``trigger_rebuild_*`` dependency projects,
 ``padre-reprocessing-requests``, and ``demo-smoke-test`` are managed as support
@@ -154,11 +161,16 @@ names are normalized to hyphens. For example:
 * ``swxsoc/dev/impax/processing/grafana``
 * ``swxsoc/prod/swxsoc/executor/udl``
 * ``swxsoc/dev/swxsoc-pipeline/communications/mattermost``
+* ``swxsoc/prod/padre/timeseries/mcp-readonly``
+* ``swxsoc/prod/padre/mcp/service`` and ``swxsoc/prod/padre/mcp/oauth``
 
 Terraform derives managed RDS and Grafana secret names from the selected
 workspace and mission. The optional ``grafana_secret_name`` and
 ``udl_secret_name`` variables are escape hatches for an existing externally
-managed secret; leave them empty to use the convention.
+managed secret; leave them empty to use the convention. A mission's MCP
+server secrets follow it too: Terraform generates the ``mcp/service`` values
+and creates ``mcp/oauth`` empty for an operator to fill (see
+:ref:`mcp-server`).
 
 The checked-in base tfvars temporarily selects the legacy Grafana, UDL, and
 ``gdc_test_kafka`` GCN names so executor and alert image deployments remain

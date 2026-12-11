@@ -79,18 +79,26 @@ rds_operator_prefix_list_name     = "swxsoc-rds-operator-access"
 # it as mcp_readonly; see docs/user-guide/timeseries-database.rst.
 enable_timeseries_database = true
 
-# The PADRE MCP server: one EC2 host in prod-padre that runs the server's
-# Docker Compose stack and reads the time-series database as mcp_readonly.
-# See docs/user-guide/mcp-server.rst for the apply and deploy order.
+# The PADRE MCP server: one Lambda function in prod-padre behind an API
+# Gateway HTTP API. It reads the time-series database as mcp_readonly and
+# keeps its tokens in the padre_mcp database on the same instance. See
+# docs/user-guide/mcp-server.rst for the apply and deploy order.
 enable_mcp_server               = true
-mcp_server_repository_url       = "git@github.com:PADRESat/NASA-MCP-Server.git"
+mcp_function_private_ecr_name   = "padre_sdc_aws_mcp_server"
 mcp_server_oauth_allowed_groups = ["PADRESat"] # GitHub organizations whose members may sign in
-mcp_server_hostname             = "mcp.padre.swsoc.smce.nasa.gov"
 
-# Set once the certificate for the hostname is issued; the load balancer is
-# created then. Nobody can reach it until an ingress range is listed.
-mcp_server_certificate_arn     = ""
-mcp_server_ingress_cidr_blocks = []
+# Flip to true once the first image is in the ECR repository, the OAuth secret
+# is filled and scripts/create_mcp_token_store.sh has run, and merge the flip
+# to main before applying it: a release build of the server deploys from
+# main and reads this flag there. Until main says true, a release build
+# pushes its image and deploys nothing.
+enable_mcp_lambda = false
+
+# Optional custom domain. Empty serves the API's own execute-api address. The
+# likely name is mcp.padre.swsoc.smce.nasa.gov, which has not been confirmed;
+# set both once the name is agreed and its ACM certificate is issued.
+mcp_server_hostname        = ""
+mcp_server_certificate_arn = ""
 
 # Staged secret migration: keep the processing Lambda on the existing
 # value-bearing Grafana secret until swxsoc/<env>/padre/processing/grafana

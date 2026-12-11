@@ -2,154 +2,96 @@
 // MCP server
 ///////////////////////////////////////
 
-// An optional host that runs the mission's MCP server: one EC2 instance
-// running the server's Docker Compose stack, behind an Application Load
-// Balancer that terminates TLS. It reads the time-series database as the
-// read-only role and is created only in production, like that database.
+// An optional MCP server for the mission: one container-image Lambda function
+// behind an API Gateway HTTP API. The image is built from the server's own
+// repository and carries the AWS Lambda Web Adapter, so the server runs in it
+// unchanged. It reads the time-series database as the read-only role, keeps
+// its bearer tokens and browser sessions in a second database on the same
+// instance, and is created only in production, like that database.
 //
-// Terraform owns the host, its network path and its secrets. The server
-// itself is installed and updated by the deploy SSM document below, so a new
-// server version never needs an apply. See docs/user-guide/mcp-server.rst.
+// Two flags follow the bootstrap order of the other image Lambdas:
+// enable_mcp_server creates everything that can exist before an image does
+// (the ECR repository, the secrets, the security group and the HTTP API, so
+// the public URL is known), and enable_mcp_lambda adds the function and wires
+// the API to it. See docs/user-guide/mcp-server.rst.
 locals {
   create_mcp_server = var.enable_mcp_server && local.is_production
+  create_mcp_lambda = local.create_mcp_server && var.enable_mcp_lambda
 
-  # The load balancer needs a name to serve and a certificate for it. Without
-  # both, the host and its secrets are still created, so the certificate can
-  # be requested after a first apply.
-  create_mcp_server_load_balancer = (
+  # The custom domain needs a name to serve and a certificate for it. Without
+  # both, the API answers on its own execute-api endpoint.
+  create_mcp_server_domain = (
     local.create_mcp_server &&
     trimspace(var.mcp_server_hostname) != "" &&
     trimspace(var.mcp_server_certificate_arn) != ""
   )
-  create_mcp_server_dns_record = local.create_mcp_server_load_balancer && trimspace(var.mcp_server_route53_zone_id) != ""
+  create_mcp_server_dns_record = local.create_mcp_server_domain && trimspace(var.mcp_server_route53_zone_id) != ""
 
-  mcp_server_name              = "${local.environment_slug}-${local.mission_slug}-mcp-server"
-  mcp_server_port              = 8000
-  mcp_server_url               = "https://${trimspace(var.mcp_server_hostname)}"
-  mcp_server_availability_zone = trimspace(var.mcp_server_availability_zone) != "" ? var.mcp_server_availability_zone : "${var.deployment_region}a"
-  mcp_server_service_secret    = "${local.secret_path_root}/mcp/service"
-  mcp_server_oauth_secret      = "${local.secret_path_root}/mcp/oauth"
-  mcp_server_deploy_key_secret = "${local.secret_path_root}/mcp/deploy-key"
-  mcp_server_deploy_document   = "${local.mcp_server_name}-deploy"
-  mcp_server_health_check_path = "/mcp/auth/status"
-  mcp_server_instance_secrets = local.create_mcp_server ? concat(
-    aws_secretsmanager_secret.mcp_server_service[*].arn,
-    aws_secretsmanager_secret.mcp_server_oauth[*].arn,
-    aws_secretsmanager_secret.mcp_server_deploy_key[*].arn,
-    aws_secretsmanager_secret.timeseries_readonly[*].arn,
-  ) : []
+  mcp_server_name           = "${local.environment_slug}-${local.mission_slug}-mcp-server"
+  mcp_server_ecr_name       = trimspace(var.mcp_function_private_ecr_name) != "" ? var.mcp_function_private_ecr_name : "${var.mission_name}_sdc_aws_mcp_server"
+  mcp_server_function_name  = "${local.environment_short_name}${local.mcp_server_ecr_name}_function"
+  mcp_server_service_secret = "${local.secret_path_root}/mcp/service"
+  mcp_server_oauth_secret   = "${local.secret_path_root}/mcp/oauth"
+  mcp_server_token_database = "${var.mission_name}_mcp"
+  mcp_server_base_path      = "/mcp"
+  mcp_server_port           = 8000
 
-  # Settings the deploy script reads. None of these is a secret: the script
-  # fetches secrets on the host, by name.
-  mcp_server_deploy_environment = {
-    MCP_REGION               = var.deployment_region
-    MCP_REPOSITORY_URL       = var.mcp_server_repository_url
-    MCP_DEPLOY_KEY_SECRET    = local.mcp_server_deploy_key_secret
-    MCP_SERVICE_SECRET       = local.mcp_server_service_secret
-    MCP_OAUTH_SECRET         = local.mcp_server_oauth_secret
-    MCP_DATABASE_SECRET      = local.timeseries_readonly_secret_name
-    MCP_SERVER_URL           = local.mcp_server_url
-    MCP_MISSION_NAME         = upper(var.mission_name)
-    MCP_SERVER_NAME          = "${local.mission_slug}-mcp-server"
-    MCP_ENABLED_TOOLS        = join(",", var.mcp_server_enabled_tools)
-    MCP_OAUTH_PROVIDER_TYPE  = var.mcp_server_oauth_provider_type
-    MCP_OAUTH_PROVIDER_URL   = var.mcp_server_oauth_provider_url
-    MCP_OAUTH_ALLOWED_GROUPS = join(",", var.mcp_server_oauth_allowed_groups)
-  }
+  # The address people and MCP clients use: the custom domain once it exists,
+  # the API's own endpoint until then. Both come from resources the function
+  # does not feed, so the function can carry the address in its environment.
+  mcp_server_url = (
+    local.create_mcp_server_domain ? "https://${trimspace(var.mcp_server_hostname)}" :
+    local.create_mcp_server ? aws_apigatewayv2_api.mcp_server[0].api_endpoint : null
+  )
+  mcp_server_oauth_callback_url = local.create_mcp_server ? "${local.mcp_server_url}${local.mcp_server_base_path}/auth/callback" : null
+
+  # Only these paths are forwarded to the function. Anything else gets the
+  # API's own 404 without starting it.
+  mcp_server_route_keys = local.create_mcp_lambda ? toset([
+    "ANY ${local.mcp_server_base_path}",
+    "ANY ${local.mcp_server_base_path}/{proxy+}",
+  ]) : toset([])
+
+  mcp_server_oauth_credentials = local.create_mcp_lambda ? jsondecode(data.aws_secretsmanager_secret_version.mcp_server_oauth[0].secret_string) : { client_id = "", client_secret = "" }
+}
+
+///////////////////////////////////////
+// Image repository
+///////////////////////////////////////
+
+// Private ECR for the MCP server image. It exists before the function does,
+// so the first image has somewhere to go.
+resource "aws_ecr_repository" "mcp_server" {
+  count                = local.create_mcp_server ? 1 : 0
+  name                 = "${local.environment_short_name}${local.mcp_server_ecr_name}"
+  image_tag_mutability = "MUTABLE"
+  tags = merge(local.standard_tags, {
+    "Service" = "mcp"
+  })
+}
+
+resource "aws_ecr_lifecycle_policy" "mcp_server" {
+  count      = local.create_mcp_server ? 1 : 0
+  repository = aws_ecr_repository.mcp_server[0].name
+  policy     = local.ecr_lifecycle_policy
 }
 
 ///////////////////////////////////////
 // Network
 ///////////////////////////////////////
 
-// The account's default subnets: the load balancer spans all of them and the
-// host sits in the one for mcp_server_availability_zone.
-data "aws_subnets" "mcp_server" {
-  count = local.create_mcp_server ? 1 : 0
-
-  filter {
-    name   = "vpc-id"
-    values = [data.aws_vpc.default.id]
-  }
-
-  filter {
-    name   = "default-for-az"
-    values = ["true"]
-  }
-}
-
-data "aws_subnet" "mcp_server" {
-  count = local.create_mcp_server ? 1 : 0
-
-  vpc_id            = data.aws_vpc.default.id
-  availability_zone = local.mcp_server_availability_zone
-  default_for_az    = true
-}
-
-resource "aws_security_group" "mcp_server_load_balancer" {
-  count       = local.create_mcp_server_load_balancer ? 1 : 0
-  name_prefix = "${local.mcp_server_name}-lb-"
-  description = "HTTPS to the ${var.mission_name} MCP server load balancer"
-  vpc_id      = data.aws_vpc.default.id
-
-  # Who may reach the server is a deliberate choice, so nothing is admitted
-  # until mcp_server_ingress_cidr_blocks or the prefix lists name someone.
-  dynamic "ingress" {
-    for_each = length(var.mcp_server_ingress_cidr_blocks) > 0 ? [1] : []
-    content {
-      description = "HTTPS from the allowed address ranges"
-      from_port   = 443
-      to_port     = 443
-      protocol    = "tcp"
-      cidr_blocks = var.mcp_server_ingress_cidr_blocks
-    }
-  }
-
-  dynamic "ingress" {
-    for_each = toset(var.mcp_server_ingress_prefix_list_ids)
-    content {
-      description     = "HTTPS from prefix list ${ingress.value}"
-      from_port       = 443
-      to_port         = 443
-      protocol        = "tcp"
-      prefix_list_ids = [ingress.value]
-    }
-  }
-
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  tags = merge(local.standard_tags, {
-    "Service" = "mcp"
-  })
-
-  lifecycle {
-    create_before_destroy = true
-  }
-}
-
-// The host takes traffic only from the load balancer. There is no SSH:
-// operators use Systems Manager Session Manager.
+// The function's own security group, so the time-series database can admit
+// the MCP server without admitting it to the MetaTracker database, which
+// trusts the shared Lambda security group. Nothing connects to the function
+// inside the VPC: API Gateway invokes it through the Lambda service.
 resource "aws_security_group" "mcp_server" {
   count       = local.create_mcp_server ? 1 : 0
   name_prefix = "${local.mcp_server_name}-"
-  description = "The ${var.mission_name} MCP server host"
+  description = "The ${var.mission_name} MCP server function"
   vpc_id      = data.aws_vpc.default.id
 
-  dynamic "ingress" {
-    for_each = aws_security_group.mcp_server_load_balancer
-    content {
-      description     = "MCP server port from the load balancer"
-      from_port       = local.mcp_server_port
-      to_port         = local.mcp_server_port
-      protocol        = "tcp"
-      security_groups = [ingress.value.id]
-    }
-  }
+  # Stated, not left out, so a rule added by hand is removed on the next apply.
+  ingress = []
 
   egress {
     from_port   = 0
@@ -171,15 +113,10 @@ resource "aws_security_group" "mcp_server" {
 // Secrets
 ///////////////////////////////////////
 
-// Passwords the server needs only for itself: its token-store Postgres
-// container and its session signing key.
+// Passwords the server needs only for itself: its role in the token-store
+// database and its session signing key. Terraform only generates and stores
+// the database password; scripts/create_mcp_token_store.sh creates the role.
 resource "random_password" "mcp_server_token_db" {
-  count   = local.create_mcp_server ? 1 : 0
-  length  = 48
-  special = false
-}
-
-resource "random_password" "mcp_server_postgres" {
   count   = local.create_mcp_server ? 1 : 0
   length  = 48
   special = false
@@ -208,15 +145,13 @@ resource "aws_secretsmanager_secret_version" "mcp_server_service" {
   secret_id = aws_secretsmanager_secret.mcp_server_service[0].id
   secret_string = jsonencode({
     token_db_password  = random_password.mcp_server_token_db[0].result
-    postgres_password  = random_password.mcp_server_postgres[0].result
     session_secret_key = random_password.mcp_server_session[0].result
   })
 }
 
-// The next two secrets are created empty. Their values come from outside AWS
-// (the OAuth app registration and the repository's deploy key), are set by
-// hand with `aws secretsmanager put-secret-value`, and never enter Terraform
-// state.
+// Created empty. Its value comes from the OAuth app registration, which needs
+// the callback URL this root outputs, and is set by hand with
+// `aws secretsmanager put-secret-value` before enable_mcp_lambda is turned on.
 resource "aws_secretsmanager_secret" "mcp_server_oauth" {
   count                   = local.create_mcp_server ? 1 : 0
   kms_key_id              = aws_kms_key.default.key_id
@@ -229,32 +164,39 @@ resource "aws_secretsmanager_secret" "mcp_server_oauth" {
   })
 }
 
-resource "aws_secretsmanager_secret" "mcp_server_deploy_key" {
-  count                   = local.create_mcp_server ? 1 : 0
-  kms_key_id              = aws_kms_key.default.key_id
-  name                    = local.mcp_server_deploy_key_secret
-  description             = "Read-only deploy key for the ${var.mission_name} MCP server repository (set by hand)"
-  recovery_window_in_days = 30
+// The function gets the OAuth client in its environment, so the hand-set
+// value is read here once the function is wanted. The secret is looked up by
+// name, not through the resource above, so the value is always read while
+// planning and a secret that is missing or still empty fails the plan.
+data "aws_secretsmanager_secret_version" "mcp_server_oauth" {
+  count     = local.create_mcp_lambda ? 1 : 0
+  secret_id = local.mcp_server_oauth_secret
 
-  tags = merge(local.standard_tags, {
-    "Service" = "mcp"
-  })
+  lifecycle {
+    postcondition {
+      condition = (
+        try(length(trimspace(jsondecode(self.secret_string).client_id)) > 0, false) &&
+        try(length(trimspace(jsondecode(self.secret_string).client_secret)) > 0, false)
+      )
+      error_message = "The MCP server OAuth secret JSON must contain non-empty string keys named client_id and client_secret."
+    }
+  }
 }
 
 ///////////////////////////////////////
-// Host
+// Function
 ///////////////////////////////////////
 
 resource "aws_iam_role" "mcp_server" {
-  count = local.create_mcp_server ? 1 : 0
-  name  = local.mcp_server_name
+  count = local.create_mcp_lambda ? 1 : 0
+  name  = "${local.environment_short_name}${var.mission_name}_mcp_server_role"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
       Effect    = "Allow"
       Action    = "sts:AssumeRole"
-      Principal = { Service = "ec2.amazonaws.com" }
+      Principal = { Service = "lambda.amazonaws.com" }
     }]
   })
 
@@ -263,184 +205,215 @@ resource "aws_iam_role" "mcp_server" {
   })
 }
 
-// Session Manager access and the deploy document both run through the SSM
-// agent, which this managed policy permits.
-resource "aws_iam_role_policy_attachment" "mcp_server_ssm" {
-  count      = local.create_mcp_server ? 1 : 0
-  role       = aws_iam_role.mcp_server[0].name
-  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
-}
-
-// The host reads exactly its four secrets. The containers cannot use this
-// role: the instance metadata hop limit below keeps them away from it.
-resource "aws_iam_role_policy" "mcp_server_secrets" {
-  count = local.create_mcp_server ? 1 : 0
-  name  = "read-mcp-server-secrets"
+// The function calls no AWS API of its own: its settings and secrets arrive
+// as environment variables. It only writes its log and, in a VPC, manages its
+// network interfaces.
+resource "aws_iam_role_policy" "mcp_server" {
+  count = local.create_mcp_lambda ? 1 : 0
+  name  = "mcp-server"
   role  = aws_iam_role.mcp_server[0].id
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
-      {
-        Effect   = "Allow"
-        Action   = "secretsmanager:GetSecretValue"
-        Resource = local.mcp_server_instance_secrets
-      },
-      {
-        Effect   = "Allow"
-        Action   = "kms:Decrypt"
-        Resource = aws_kms_key.default.arn
-      }
-    ]
+    Statement = concat(
+      [
+        {
+          Sid      = "WriteOwnLog"
+          Effect   = "Allow"
+          Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+          Resource = "${aws_cloudwatch_log_group.mcp_server[0].arn}:*"
+        },
+      ],
+      var.enable_lambda_vpc ? [
+        {
+          Sid    = "ManageVpcInterfaces"
+          Effect = "Allow"
+          Action = [
+            "ec2:CreateNetworkInterface",
+            "ec2:DescribeNetworkInterfaces",
+            "ec2:DescribeSubnets",
+            "ec2:DeleteNetworkInterface",
+            "ec2:AssignPrivateIpAddresses",
+            "ec2:UnassignPrivateIpAddresses",
+          ]
+          Resource = "*"
+        },
+      ] : [],
+    )
   })
 }
 
-resource "aws_iam_instance_profile" "mcp_server" {
-  count = local.create_mcp_server ? 1 : 0
-  name  = local.mcp_server_name
-  role  = aws_iam_role.mcp_server[0].name
+resource "aws_lambda_function" "mcp_server" {
+  count         = local.create_mcp_lambda ? 1 : 0
+  function_name = local.mcp_server_function_name
+  description   = "The ${var.mission_name} MCP server, served through API Gateway"
+  role          = aws_iam_role.mcp_server[0].arn
+  memory_size   = var.mcp_server_memory_size
+  timeout       = var.mcp_server_timeout
+
+  # Every running copy holds a token-store connection for as long as it stays
+  # warm, and the API is public, so the number of copies is capped. Requests
+  # over the cap are throttled by Lambda and start nothing.
+  reserved_concurrent_executions = var.mcp_server_reserved_concurrency
+
+  image_uri    = "${aws_ecr_repository.mcp_server[0].repository_url}:${var.mcp_image_tag}"
+  package_type = "Image"
+
+  environment {
+    variables = {
+      # Lambda Web Adapter: where the server listens and how to tell it is up.
+      AWS_LWA_PORT                 = tostring(local.mcp_server_port)
+      AWS_LWA_READINESS_CHECK_PATH = "${local.mcp_server_base_path}/auth/status"
+
+      SERVER_HOST     = "0.0.0.0"
+      SERVER_PORT     = tostring(local.mcp_server_port)
+      SERVER_URL      = local.mcp_server_url
+      MCP_BASE_PATH   = local.mcp_server_base_path
+      MISSION_NAME    = upper(var.mission_name)
+      MCP_SERVER_NAME = "${local.mission_slug}-mcp-server"
+      ENABLED_TOOLS   = join(",", var.mcp_server_enabled_tools)
+
+      # No request can count on reaching the execution environment that served
+      # the one before it, so nothing is kept in the server's memory.
+      MCP_STATELESS_HTTP   = "true"
+      SESSION_BACKEND      = "postgres"
+      FILE_SERVING_ENABLED = "false"
+      MPLCONFIGDIR         = "/tmp/matplotlib"
+
+      OAUTH_PROVIDER_TYPE  = var.mcp_server_oauth_provider_type
+      OAUTH_PROVIDER_URL   = var.mcp_server_oauth_provider_url
+      OAUTH_CLIENT_ID      = sensitive(local.mcp_server_oauth_credentials.client_id)
+      OAUTH_CLIENT_SECRET  = sensitive(local.mcp_server_oauth_credentials.client_secret)
+      OAUTH_REDIRECT_URI   = local.mcp_server_oauth_callback_url
+      OAUTH_ALLOWED_GROUPS = join(",", var.mcp_server_oauth_allowed_groups)
+      SESSION_SECRET_KEY   = random_password.mcp_server_session[0].result
+
+      # Only tokens minted on the server's token page are accepted. A bearer
+      # token the server did not issue is refused without a call to the OAuth
+      # provider, and a minted token cannot outlive the cap.
+      ACCEPT_PROVIDER_TOKENS = "false"
+      TOKEN_TTL_DAYS_MAX     = tostring(var.mcp_server_token_ttl_days_max)
+
+      # Token store: a second database on the time-series instance.
+      TOKEN_DB_HOST     = aws_db_instance.timeseries[0].address
+      TOKEN_DB_PORT     = tostring(aws_db_instance.timeseries[0].port)
+      TOKEN_DB_NAME     = local.mcp_server_token_database
+      TOKEN_DB_USER     = "token_manager"
+      TOKEN_DB_PASSWORD = random_password.mcp_server_token_db[0].result
+
+      # Mission data: the time-series database, as the read-only role. These
+      # are the values the mcp-readonly secret is built from.
+      DB_HOST          = aws_db_instance.timeseries[0].address
+      DB_PORT          = tostring(aws_db_instance.timeseries[0].port)
+      DB_USER          = local.timeseries_readonly_username
+      DB_PASSWORD      = random_password.timeseries_readonly[0].result
+      VALID_DATABASES  = aws_db_instance.timeseries[0].db_name
+      DEFAULT_DATABASE = aws_db_instance.timeseries[0].db_name
+      DB_TIMEOUT       = "10"
+      # The statement timeout of the mcp_readonly role
+      # (scripts/create_timeseries_readonly_role.sh). The server sets its own
+      # on every connection, which would override the role's, so the two are
+      # kept equal. It is under the 30 seconds an HTTP API waits, so a slow
+      # query comes back as a tool error and not as a gateway timeout.
+      QUERY_TIMEOUT = "15"
+    }
+  }
+
+  dynamic "vpc_config" {
+    for_each = var.enable_lambda_vpc ? [1] : []
+    content {
+      subnet_ids         = var.lambda_vpc_subnet_ids
+      security_group_ids = [aws_security_group.mcp_server[0].id]
+    }
+  }
 
   tags = merge(local.standard_tags, {
     "Service" = "mcp"
-  })
-}
-
-data "aws_ssm_parameter" "mcp_server_ami" {
-  count = local.create_mcp_server ? 1 : 0
-  name  = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-${var.mcp_server_architecture}"
-}
-
-resource "aws_instance" "mcp_server" {
-  count = local.create_mcp_server ? 1 : 0
-
-  ami                         = data.aws_ssm_parameter.mcp_server_ami[0].insecure_value
-  instance_type               = var.mcp_server_instance_type
-  subnet_id                   = data.aws_subnet.mcp_server[0].id
-  vpc_security_group_ids      = [aws_security_group.mcp_server[0].id]
-  iam_instance_profile        = aws_iam_instance_profile.mcp_server[0].name
-  associate_public_ip_address = true # Outbound only: the default VPC has no NAT gateway.
-
-  user_data = file("${path.module}/mcp_server/user_data.sh")
-
-  metadata_options {
-    http_endpoint               = "enabled"
-    http_tokens                 = "required"
-    http_put_response_hop_limit = 1
-  }
-
-  root_block_device {
-    volume_type = "gp3"
-    volume_size = var.mcp_server_root_volume_size
-    encrypted   = true
-
-    tags = merge(local.standard_tags, {
-      "Service" = "mcp"
-      "Name"    = local.mcp_server_name
-    })
-  }
-
-  tags = merge(local.standard_tags, {
-    "Service" = "mcp"
-    "Name"    = local.mcp_server_name
   })
 
   lifecycle {
-    # A newer Amazon Linux image must not replace the host: its volume holds
-    # the bearer tokens people have minted. Patch in place with `dnf upgrade`.
-    ignore_changes = [ami]
-
     precondition {
-      condition     = local.create_timeseries_database
-      error_message = "enable_mcp_server needs enable_timeseries_database: the MCP server reads the time-series database."
+      condition     = trimspace(var.mcp_image_tag) != ""
+      error_message = "An immutable mcp_image_tag is required for the MCP server Lambda."
     }
 
     precondition {
-      condition     = trimspace(var.mcp_server_repository_url) != "" && length(var.mcp_server_oauth_allowed_groups) > 0
-      error_message = "enable_mcp_server needs mcp_server_repository_url and at least one entry in mcp_server_oauth_allowed_groups."
+      condition     = length(var.mcp_server_oauth_allowed_groups) > 0
+      error_message = "enable_mcp_lambda needs at least one entry in mcp_server_oauth_allowed_groups: with none, the server refuses every sign-in."
+    }
+
+    precondition {
+      condition     = var.enable_lambda_vpc
+      error_message = "enable_mcp_lambda needs enable_lambda_vpc: the time-series database only admits the function's security group from inside the VPC."
     }
   }
+
+  depends_on = [
+    aws_cloudwatch_log_group.mcp_server,
+    aws_iam_role_policy.mcp_server,
+  ]
 }
 
 ///////////////////////////////////////
-// Deploy
+// HTTP API
 ///////////////////////////////////////
 
-// Installs or updates the server on the host:
-//   aws ssm send-command --document-name <name> --targets Key=tag:Name,Values=<host name> --parameters ref=<commit>
-resource "aws_ssm_document" "mcp_server_deploy" {
-  count           = local.create_mcp_server ? 1 : 0
-  name            = local.mcp_server_deploy_document
-  document_type   = "Command"
-  document_format = "JSON"
-  target_type     = "/AWS::EC2::Instance"
+// The public front door. It is created with enable_mcp_server, before the
+// function, so its address can be registered as the OAuth callback. Until the
+// function exists it has no routes and answers every request with 404.
+resource "aws_apigatewayv2_api" "mcp_server" {
+  count         = local.create_mcp_server ? 1 : 0
+  name          = local.mcp_server_name
+  description   = "The ${var.mission_name} MCP server"
+  protocol_type = "HTTP"
 
-  content = jsonencode({
-    schemaVersion = "2.2"
-    description   = "Deploy a version of the ${var.mission_name} MCP server to its host"
-    parameters = {
-      ref = {
-        type           = "String"
-        description    = "Branch, tag or commit of the server repository to deploy"
-        default        = var.mcp_server_default_ref
-        allowedPattern = "^[A-Za-z0-9._/-]{1,100}$"
-      }
-    }
-    mainSteps = [{
-      action = "aws:runShellScript"
-      name   = "deploy"
-      inputs = {
-        timeoutSeconds = "1800"
-        runCommand = concat(
-          ["#!/bin/bash"],
-          [for name, value in local.mcp_server_deploy_environment : "export ${name}='${replace(value, "'", "'\\''")}'"],
-          ["export MCP_REF='{{ ref }}'"],
-          split("\n", file("${path.module}/mcp_server/deploy.sh")),
-        )
-      }
-    }]
-  })
+  # With a custom domain, only that name answers.
+  disable_execute_api_endpoint = local.create_mcp_server_domain
 
   tags = merge(local.standard_tags, {
     "Service" = "mcp"
   })
 }
 
-///////////////////////////////////////
-// Load balancer
-///////////////////////////////////////
-
-resource "aws_lb" "mcp_server" {
-  count = local.create_mcp_server_load_balancer ? 1 : 0
-
-  name               = local.mcp_server_name
-  load_balancer_type = "application"
-  internal           = false
-  security_groups    = [aws_security_group.mcp_server_load_balancer[0].id]
-  subnets            = data.aws_subnets.mcp_server[0].ids
-
-  # A tool call holds its request open until the tool answers.
-  idle_timeout               = 300
-  drop_invalid_header_fields = true
+// Named under /aws/vendedlogs/ so that API Gateway's log delivery needs no
+// entry in the account's size-limited CloudWatch Logs resource policy.
+resource "aws_cloudwatch_log_group" "mcp_server_api" {
+  count             = local.create_mcp_server ? 1 : 0
+  name              = "/aws/vendedlogs/apigateway/${local.mcp_server_name}"
+  retention_in_days = var.lambda_log_retention_days
 
   tags = merge(local.standard_tags, {
     "Service" = "mcp"
   })
 }
 
-resource "aws_lb_target_group" "mcp_server" {
-  count = local.create_mcp_server_load_balancer ? 1 : 0
+// The server's redirects and cookies assume the public path equals its own,
+// so the API is served from the $default stage, which adds no path prefix.
+resource "aws_apigatewayv2_stage" "mcp_server" {
+  count       = local.create_mcp_server ? 1 : 0
+  api_id      = aws_apigatewayv2_api.mcp_server[0].id
+  name        = "$default"
+  auto_deploy = true
 
-  name     = local.mcp_server_name
-  port     = local.mcp_server_port
-  protocol = "HTTP"
-  vpc_id   = data.aws_vpc.default.id
+  access_log_settings {
+    destination_arn = aws_cloudwatch_log_group.mcp_server_api[0].arn
+    format = jsonencode({
+      requestId        = "$context.requestId"
+      requestTime      = "$context.requestTime"
+      sourceIp         = "$context.identity.sourceIp"
+      httpMethod       = "$context.httpMethod"
+      path             = "$context.path"
+      routeKey         = "$context.routeKey"
+      status           = "$context.status"
+      responseLength   = "$context.responseLength"
+      responseLatency  = "$context.responseLatency"
+      integrationError = "$context.integrationErrorMessage"
+    })
+  }
 
-  health_check {
-    path                = local.mcp_server_health_check_path
-    matcher             = "200"
-    interval            = 30
-    healthy_threshold   = 2
-    unhealthy_threshold = 3
+  default_route_settings {
+    throttling_rate_limit  = var.mcp_server_throttling_rate_limit
+    throttling_burst_limit = var.mcp_server_throttling_burst_limit
   }
 
   tags = merge(local.standard_tags, {
@@ -448,45 +421,71 @@ resource "aws_lb_target_group" "mcp_server" {
   })
 }
 
-resource "aws_lb_target_group_attachment" "mcp_server" {
-  count = local.create_mcp_server_load_balancer ? 1 : 0
-
-  target_group_arn = aws_lb_target_group.mcp_server[0].arn
-  target_id        = aws_instance.mcp_server[0].id
-  port             = local.mcp_server_port
+resource "aws_apigatewayv2_integration" "mcp_server" {
+  count                  = local.create_mcp_lambda ? 1 : 0
+  api_id                 = aws_apigatewayv2_api.mcp_server[0].id
+  description            = "The ${var.mission_name} MCP server function"
+  integration_type       = "AWS_PROXY"
+  integration_method     = "POST"
+  integration_uri        = aws_lambda_function.mcp_server[0].invoke_arn
+  payload_format_version = "2.0"
+  timeout_milliseconds   = 30000 # The longest an HTTP API waits for its integration.
 }
 
-resource "aws_lb_listener" "mcp_server_https" {
-  count = local.create_mcp_server_load_balancer ? 1 : 0
+resource "aws_apigatewayv2_route" "mcp_server" {
+  for_each  = local.mcp_server_route_keys
+  api_id    = aws_apigatewayv2_api.mcp_server[0].id
+  route_key = each.key
+  target    = "integrations/${aws_apigatewayv2_integration.mcp_server[0].id}"
+}
 
-  load_balancer_arn = aws_lb.mcp_server[0].arn
-  port              = 443
-  protocol          = "HTTPS"
-  ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
-  certificate_arn   = var.mcp_server_certificate_arn
+resource "aws_lambda_permission" "mcp_server_api" {
+  count         = local.create_mcp_lambda ? 1 : 0
+  statement_id  = "AllowExecutionFromApiGateway"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.mcp_server[0].function_name
+  principal     = "apigateway.amazonaws.com"
+  source_arn    = "${aws_apigatewayv2_api.mcp_server[0].execution_arn}/*"
+}
 
-  default_action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.mcp_server[0].arn
+///////////////////////////////////////
+// Custom domain
+///////////////////////////////////////
+
+resource "aws_apigatewayv2_domain_name" "mcp_server" {
+  count       = local.create_mcp_server_domain ? 1 : 0
+  domain_name = trimspace(var.mcp_server_hostname)
+
+  domain_name_configuration {
+    certificate_arn = var.mcp_server_certificate_arn
+    endpoint_type   = "REGIONAL"
+    security_policy = "TLS_1_2"
   }
 
   tags = merge(local.standard_tags, {
     "Service" = "mcp"
   })
+}
+
+resource "aws_apigatewayv2_api_mapping" "mcp_server" {
+  count       = local.create_mcp_server_domain ? 1 : 0
+  api_id      = aws_apigatewayv2_api.mcp_server[0].id
+  domain_name = aws_apigatewayv2_domain_name.mcp_server[0].id
+  stage       = aws_apigatewayv2_stage.mcp_server[0].id
 }
 
 // Only when the hosted zone is in this account. Otherwise point the name at
-// the mcp_server_load_balancer_dns_name output by hand.
+// the mcp_server_domain_target output by hand.
 resource "aws_route53_record" "mcp_server" {
   count = local.create_mcp_server_dns_record ? 1 : 0
 
   zone_id = var.mcp_server_route53_zone_id
-  name    = trimspace(var.mcp_server_hostname)
+  name    = aws_apigatewayv2_domain_name.mcp_server[0].domain_name
   type    = "A"
 
   alias {
-    name                   = aws_lb.mcp_server[0].dns_name
-    zone_id                = aws_lb.mcp_server[0].zone_id
+    name                   = aws_apigatewayv2_domain_name.mcp_server[0].domain_name_configuration[0].target_domain_name
+    zone_id                = aws_apigatewayv2_domain_name.mcp_server[0].domain_name_configuration[0].hosted_zone_id
     evaluate_target_health = false
   }
 }
