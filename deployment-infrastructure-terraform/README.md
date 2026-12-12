@@ -4,18 +4,19 @@ This Terraform root owns the shared image-build, architecture-deployment, and
 support CodeBuild fleet. It has a dedicated S3 backend key, uses native S3
 lockfiles, and does not share state with either mission infrastructure root.
 
-## Managed projects (48)
+## Managed projects (49)
 
 The live account had 33 CodeBuild projects; this root adopts every one of them
 and adds one new base architecture project, the eight GDC Trailblazer (gdctb)
-projects, the five demo mission projects, and the demo smoke test, for 48
-managed projects.
+projects, the five demo mission projects, the demo smoke test, and the PADRE
+MCP server image project, for 49 managed projects.
 
 | Group | Projects | Count |
 | --- | --- | --- |
 | Mission base images | `build_<mission>_sdc_aws_base_docker_image` for demo, gdctb, hermes, impax, padre, swxsoc_pipeline | 6 |
 | Mission architecture | `build_<mission>_sdc_aws_pipeline_architecture` for the same six missions | 6 |
 | Mission Lambda images | processing, sorting, and artifact projects for every mission, plus PADRE and GDCTB concating | 20 |
+| MCP server image (new) | `build_padre_sdc_aws_mcp_server` | 1 |
 | Executor image | `build_aws_sdc_executor_lambda_function` | 1 |
 | Alert image | `build_aws_sdc_alert_lambda_function` | 1 |
 | Base architecture (new) | `build_swxsoc_sdc_aws_base_architecture` | 1 |
@@ -23,7 +24,7 @@ managed projects.
 | Reprocessing | `padre-reprocessing-requests` | 1 |
 | Smoke test | `demo-smoke-test` | 1 |
 
-`aws_codebuild_project.pipeline` holds the 35 image and architecture projects
+`aws_codebuild_project.pipeline` holds the 36 image and architecture projects
 and `aws_codebuild_project.support` holds the 13 support projects. Every
 project gets an explicit `/aws/codebuild/<project>` log group with 90-day
 retention and the uniform `Mission`, `Service`, `Environment=Shared`,
@@ -47,8 +48,8 @@ a separate change, one role at a time, once builds are verified on the managed
 policy.
 
 `build_swxsoc_sdc_aws_base_architecture`, the six `build_gdctb_*` projects,
-and the five `build_demo_*` projects get new roles, because those projects are
-new. The two `trigger_rebuild_gdctb_*` triggers share the existing trigger role
+the five `build_demo_*` projects, and `build_padre_sdc_aws_mcp_server` get new
+roles, because those projects are new. The two `trigger_rebuild_gdctb_*` triggers share the existing trigger role
 like every other trigger.
 
 ### Base architecture handoff
@@ -147,12 +148,15 @@ while `adopt_existing_codebuild_projects=true` (the default):
 3. the 28 `/aws/codebuild/<project>` log groups that already exist. The
    remaining groups are created: the iMPAX architecture project, the new base
    architecture project, the four `trigger_rebuild_hermes_*` projects that
-   have never run, the eight GDCTB projects, and the five demo projects.
+   have never run, the eight GDCTB projects, the five demo projects, the demo
+   smoke test, and the PADRE MCP server image project.
 
 Imports also cover the 25 existing service roles. Creates in the same plan
 are the new base architecture project and its role, the eight GDCTB projects
-and their six roles, the five demo projects and their five roles, the managed
-inline policy on every role, and the webhooks that do not exist yet. In-place updates switch
+and their six roles, the five demo projects and their five roles, the demo
+smoke test and its role, the PADRE MCP server image project with its role and
+image webhook, the managed inline policy on every role, and the webhooks that
+do not exist yet. In-place updates switch
 each project from its stale inline buildspec to `buildspec.yml` on `main`,
 enable Docker privileged mode for image builds, tag the roles, and apply tags
 and retention to projects and log groups. Projects keep the service role they
@@ -202,6 +206,38 @@ image to the `trigger_rebuild_swxsoc` targets.
 Image projects build on `main`, release tags, and pull requests. The repository
 buildspec skips deployment for pull requests. The image projects of a
 development-only mission (demo) have no release-tag filter group; see below.
+
+### The PADRE MCP server image
+
+`build_padre_sdc_aws_mcp_server` builds the PADRE MCP server image from
+`PADRESat/NASA-MCP-Server`. It is a Lambda component (`mcp`) that only PADRE's
+`local.missions` entry lists, because the repository belongs to that mission.
+The repository's default branch is `master`, so the project is named in
+`local.project_default_branches`: its source version and its push and
+pull-request webhook filters use `master`, while every other project stays on
+`main`. Only a release tag deploys: the repository's buildspec pushes the
+image and starts `build_padre_sdc_aws_pipeline_architecture` with
+`CDK_ENVIRONMENT=PRODUCTION` and `LAMBDA_PIPELINE=MCP`. A push to `master` or a
+pull request builds the image to validate it and stops there, because the
+server has no development function. The project is new, so it has a role of
+its own (`swxsoc-codebuild-padre-mcp-server`) and is created, not imported.
+
+The project carries one environment variable more than the others:
+`MCP_ENABLED_TOOLS`, the comma-joined `mcp_image_enabled_tools` variable. The
+repository's buildspec installs only those tools' dependencies in the image,
+so the list must contain every tool in the pipeline root's
+`mcp_server_enabled_tools`, and a change needs a new release tag to reach an
+image.
+
+Like every image project it runs one build at a time, and here the `master`
+build deploys nothing, so a release tag pushed while that build is running is
+dropped for no gain. Wait for the `master` build before tagging; a missed tag
+is rebuilt by starting the project with source version `refs/tags/<tag>`.
+
+The architecture roles' managed policy carries what the MCP server's front
+door needs on top of the Terraform service set: `apigateway:*` for its HTTP
+API, and, for an optional custom domain, the ACM read calls and the Route 53
+record calls. Certificates and hosted zones themselves are not managed here.
 
 ### The demo mission
 

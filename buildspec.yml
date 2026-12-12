@@ -301,6 +301,9 @@ phases:
         SF_ECR_REPO=$(tf_value 'var.enable_sorting_lambda && var.sorting_image_uri_override == "" ? format("%s%s", local.environment_short_name, var.sorting_function_private_ecr_name) : ""')
         AF_ECR_REPO=$(tf_value 'var.enable_artifacts_lambda && var.artifacts_image_uri_override == "" ? format("%s%s", local.environment_short_name, var.artifacts_function_private_ecr_name) : ""')
         CF_ECR_REPO=$(tf_value 'var.needs_concating && var.enable_concating_lambda && var.concating_image_uri_override == "" ? format("%s%s", local.environment_short_name, var.concating_function_private_ecr_name) : ""')
+        # The MCP server function exists only in a production workspace with
+        # both of its flags on, so its repository resolves to empty elsewhere.
+        MCP_ECR_REPO=$(tf_value 'local.create_mcp_lambda ? format("%s%s", local.environment_short_name, local.mcp_server_ecr_name) : ""')
 
         TARGET_RESOURCE=""
         TARGET_IMAGE_VAR=""
@@ -325,6 +328,18 @@ phases:
               [ -n "${CF_ECR_REPO}" ] || { echo "TAG was provided for CONCATING, but concating Lambda image resolution is disabled for ${MISSION}"; exit 1; }
               TARGET_RESOURCE='aws_lambda_function.aws_sdc_concating_lambda_function[0]'
               TARGET_IMAGE_VAR="cf_image_tag=${TAG}"
+              ;;
+            MCP)
+              # An MCP server image is built before its function is turned on,
+              # and the server's tfvars are shared with a development workspace
+              # that never has the function. Neither is a failed deployment.
+              if [ -z "${MCP_ECR_REPO}" ]; then
+                echo "The MCP server function is not enabled in ${WORKSPACE} (it needs a prod-* workspace with enable_mcp_server and enable_mcp_lambda); image ${TAG} is not deployed"
+                echo "To deploy it, set enable_mcp_lambda = true in ${TFVARS} on main, then apply ${WORKSPACE} from main with -var mcp_image_tag=${TAG}"
+                exit 0
+              fi
+              TARGET_RESOURCE='aws_lambda_function.mcp_server[0]'
+              TARGET_IMAGE_VAR="mcp_image_tag=${TAG}"
               ;;
             *)
               echo "TAG was provided for unsupported LAMBDA_PIPELINE=${LAMBDA_PIPELINE:-<empty>}"
@@ -380,6 +395,7 @@ phases:
         SF_IMAGE_TAG=$(image_tag_for SORTING "${SF_ECR_REPO}")
         AF_IMAGE_TAG=$(image_tag_for ARTIFACTS "${AF_ECR_REPO}")
         CF_IMAGE_TAG=$(image_tag_for CONCATING "${CF_ECR_REPO}")
+        MCP_IMAGE_TAG=$(image_tag_for MCP "${MCP_ECR_REPO}")
 
         TF_IMAGE_VARS=""
         add_image_var() {
@@ -404,6 +420,7 @@ phases:
         add_image_var sf_image_tag "${SF_ECR_REPO}" "${SF_IMAGE_TAG}"
         add_image_var af_image_tag "${AF_ECR_REPO}" "${AF_IMAGE_TAG}"
         add_image_var cf_image_tag "${CF_ECR_REPO}" "${CF_IMAGE_TAG}"
+        add_image_var mcp_image_tag "${MCP_ECR_REPO}" "${MCP_IMAGE_TAG}"
 
         terraform apply \
           -lock-timeout=10m \

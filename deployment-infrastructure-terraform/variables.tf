@@ -34,6 +34,17 @@ variable "gdctb_codeconnection_name" {
   default     = "swxsoc-connection-gh-gdctb"
 }
 
+variable "mcp_image_enabled_tools" {
+  type        = list(string)
+  description = "The tools the PADRE MCP server image is built with: the build installs only these tools' dependencies. It reaches the build as the MCP_ENABLED_TOOLS variable of build_padre_sdc_aws_mcp_server. It must contain every tool in the pipeline root's mcp_server_enabled_tools, and a change takes effect in the next image built, so release a new tag after applying it."
+  default     = ["execute_sql", "make_plot", "mission_assistant"]
+
+  validation {
+    condition     = length(var.mcp_image_enabled_tools) > 0 && alltrue([for tool in var.mcp_image_enabled_tools : can(regex("^[A-Za-z0-9_]+$", tool))])
+    error_message = "mcp_image_enabled_tools must name at least one tool directory, using letters, digits and underscores only."
+  }
+}
+
 variable "codebuild_log_retention_days" {
   type        = number
   description = "CloudWatch retention in days for every managed CodeBuild log group"
