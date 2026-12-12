@@ -84,6 +84,11 @@ resource "aws_ecr_lifecycle_policy" "mcp_server" {
 // the MCP server without admitting it to the MetaTracker database, which
 // trusts the shared Lambda security group. Nothing connects to the function
 // inside the VPC: API Gateway invokes it through the Lambda service.
+//
+// Outbound, the function needs two things only: Postgres, for the time-series
+// database and its token store, and HTTPS, for the OAuth provider. Name
+// lookups go to the VPC's own resolver, which security groups do not filter,
+// so they need no rule.
 resource "aws_security_group" "mcp_server" {
   count       = local.create_mcp_server ? 1 : 0
   name_prefix = "${local.mcp_server_name}-"
@@ -94,9 +99,18 @@ resource "aws_security_group" "mcp_server" {
   ingress = []
 
   egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
+    description = "HTTPS, for the OAuth provider"
+    from_port   = 443
+    to_port     = 443
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  egress {
+    description = "Postgres, for the time-series database and the token store"
+    from_port   = 5432
+    to_port     = 5432
+    protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
   }
 
@@ -264,6 +278,12 @@ resource "aws_lambda_function" "mcp_server" {
       # Lambda Web Adapter: where the server listens and how to tell it is up.
       AWS_LWA_PORT                 = tostring(local.mcp_server_port)
       AWS_LWA_READINESS_CHECK_PATH = "${local.mcp_server_base_path}/auth/status"
+      # Lambda gives a new copy 10 seconds to start and starts it over if it
+      # takes longer. The server can take longer on a cold start, so the
+      # adapter reports the copy started just before that limit and goes on
+      # waiting for the server inside the first request, which has the
+      # function's timeout to finish in.
+      AWS_LWA_ASYNC_INIT = "true"
 
       SERVER_HOST     = "0.0.0.0"
       SERVER_PORT     = tostring(local.mcp_server_port)

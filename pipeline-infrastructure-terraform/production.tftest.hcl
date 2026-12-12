@@ -420,9 +420,14 @@ run "plan_production_mcp_server_before_image" {
     condition = (
       length(resource.aws_security_group.mcp_server) == 1 &&
       length(resource.aws_security_group.mcp_server[0].ingress) == 0 &&
-      length(resource.aws_security_group.mcp_server[0].egress) == 1
+      length(resource.aws_security_group.mcp_server[0].egress) == 2 &&
+      toset([for rule in resource.aws_security_group.mcp_server[0].egress : rule.from_port]) == toset([443, 5432]) &&
+      alltrue([
+        for rule in resource.aws_security_group.mcp_server[0].egress :
+        rule.protocol == "tcp" && rule.from_port == rule.to_port
+      ])
     )
-    error_message = "The function's security group should allow outbound traffic and admit nothing."
+    error_message = "The function's security group should admit nothing and allow outbound HTTPS and Postgres only."
   }
 
   assert {
@@ -591,6 +596,7 @@ run "plan_production_mcp_server" {
     condition = (
       resource.aws_lambda_function.mcp_server[0].environment[0].variables["AWS_LWA_PORT"] == "8000" &&
       resource.aws_lambda_function.mcp_server[0].environment[0].variables["AWS_LWA_READINESS_CHECK_PATH"] == "/mcp/auth/status" &&
+      resource.aws_lambda_function.mcp_server[0].environment[0].variables["AWS_LWA_ASYNC_INIT"] == "true" &&
       resource.aws_lambda_function.mcp_server[0].environment[0].variables["SERVER_HOST"] == "0.0.0.0" &&
       resource.aws_lambda_function.mcp_server[0].environment[0].variables["SERVER_PORT"] == "8000" &&
       resource.aws_lambda_function.mcp_server[0].environment[0].variables["MCP_BASE_PATH"] == "/mcp" &&
@@ -606,7 +612,7 @@ run "plan_production_mcp_server" {
       resource.aws_lambda_function.mcp_server[0].environment[0].variables["QUERY_TIMEOUT"] == "15" &&
       resource.aws_lambda_function.mcp_server[0].environment[0].variables["DB_TIMEOUT"] == "10"
     )
-    error_message = "The function environment should configure the Lambda Web Adapter and run the server stateless, with sessions in Postgres and the read-only role's own query timeout, which is under the API's."
+    error_message = "The function environment should configure the Lambda Web Adapter, let a slow start finish inside the first request, and run the server stateless, with sessions in Postgres and the read-only role's own query timeout, which is under the API's."
   }
 
   assert {
@@ -633,7 +639,7 @@ run "plan_production_mcp_server" {
         for key in ["TOKEN_DB_HOST", "TOKEN_DB_PORT", "TOKEN_DB_PASSWORD", "SESSION_SECRET_KEY", "DB_HOST", "DB_PORT", "DB_PASSWORD"] :
         contains(keys(resource.aws_lambda_function.mcp_server[0].environment[0].variables), key)
       ]) &&
-      length(resource.aws_lambda_function.mcp_server[0].environment[0].variables) == 35
+      length(resource.aws_lambda_function.mcp_server[0].environment[0].variables) == 36
     )
     error_message = "The function should read the time-series database as mcp_readonly and keep its tokens in the mission's _mcp database as token_manager."
   }
