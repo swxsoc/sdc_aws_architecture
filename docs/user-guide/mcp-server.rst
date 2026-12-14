@@ -166,6 +166,14 @@ item 3, which is safe to run again.
    Success: the SWxSOC account and your role. If it fails with an expired
    token, sign in again before anything else.
 
+   Terraform does not read the session that ``aws login`` creates. If
+   ``terraform init`` or a ``make tf-*`` target then fails with "No valid
+   credential sources found", export the session into the shell first:
+
+   .. code-block:: bash
+
+      eval "$(aws configure export-credentials --format env)"
+
 2. **The time-series database exists.**
 
    .. code-block:: bash
@@ -195,7 +203,8 @@ item 3, which is safe to run again.
 
    Success: ``Role mcp_readonly is ready on padre_timeseries at <host>.`` A
    command that hangs and then times out means your address is not in the
-   operator prefix list. Check both:
+   operator prefix list. That happens again whenever your address
+   changes, so check before each session that connects to the database. Check both:
 
    .. code-block:: bash
 
