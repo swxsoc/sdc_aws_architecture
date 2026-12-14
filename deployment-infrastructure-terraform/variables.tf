@@ -36,7 +36,7 @@ variable "gdctb_codeconnection_name" {
 
 variable "mcp_image_enabled_tools" {
   type        = list(string)
-  description = "The tools the PADRE MCP server image is built with: the build installs only these tools' dependencies. It reaches the build as the MCP_ENABLED_TOOLS variable of build_padre_sdc_aws_mcp_server. It must contain every tool in the pipeline root's mcp_server_enabled_tools, and a change takes effect in the next image built, so release a new tag after applying it."
+  description = "The tools a mission's MCP server image is built with: the build installs only these tools' dependencies. It reaches the build as the MCP_ENABLED_TOOLS variable of each build_<mission>_sdc_aws_mcp_server project (one list for every mission that has one). It must contain every tool in the pipeline root's mcp_server_enabled_tools, and a change takes effect in the next image built, so release a new tag after applying it."
   default     = ["execute_sql", "make_plot", "mission_assistant"]
 
   validation {

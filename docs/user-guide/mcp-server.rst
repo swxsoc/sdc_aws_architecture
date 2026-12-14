@@ -8,6 +8,14 @@ behind an API Gateway HTTP API. The image is built from the server's own
 repository and carries the AWS Lambda Web Adapter, so the same server that runs
 on-premises under Docker Compose runs in the function unchanged.
 
+Each mission has its own server repository. The server is the generic
+``NASA-MCP-Server`` framework, and a mission runs its own fork of it, or a
+repository compatible with it, in its own GitHub organization: that is where
+the mission's tools, guidelines and releases live. No server repository is
+shared between missions, unlike the Lambda repositories. PADRE's is
+``PADRESat/NASA-MCP-Server``, and this page uses PADRE's names throughout;
+see :ref:`mcp-server-another-mission` for what another mission changes.
+
 The function reads the time-series database as the read-only role and keeps
 the bearer tokens and browser sessions it issues in a second database on the
 same instance. Nothing is kept in the function's memory, so any number of
@@ -36,6 +44,42 @@ exists. ``enable_mcp_server`` creates everything that needs neither.
 All of it is created in the mission's ``prod-*`` workspace only, and only
 alongside the time-series database. A development workspace ignores both
 flags, so there is no development copy.
+
+.. _mcp-server-another-mission:
+
+Turning it on for another mission
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+PADRE is the first mission with an MCP server. Another mission needs four
+things of its own, and then follows the same playbook with its own names in
+place of ``padre`` and ``PADRESat``:
+
+1. **Its own server repository.** A fork of ``NASA-MCP-Server`` in the
+   mission's GitHub organization, or a repository compatible with it. To be
+   compatible it must have, at its root, the ``buildspec.yml`` release flow
+   (a git tag builds the image, pushes it to
+   ``<mission>_sdc_aws_mcp_server`` and starts
+   ``build_<mission>_sdc_aws_pipeline_architecture`` with
+   ``LAMBDA_PIPELINE=MCP``), a ``Dockerfile`` that includes the Lambda Web
+   Adapter, the server switches the function sets
+   (``MCP_STATELESS_HTTP``, ``SESSION_BACKEND``, ``ACCEPT_PROVIDER_TOKENS``,
+   ``TOKEN_TTL_DAYS_MAX``) and ``auth/bearer_tokens.sql`` with the
+   ``nasa_mcp.browser_sessions`` table. A fork of ``PADRESat/NASA-MCP-Server``
+   taken after its Lambda support was merged has all of these.
+2. **An image project that points at that repository.** In
+   ``deployment-infrastructure-terraform/codebuild.tf``, add an ``mcp_server``
+   entry to the mission in ``local.missions`` with the repository's URL and
+   default branch, and add ``build_<mission>_sdc_aws_mcp_server`` to
+   ``local.new_service_roles`` and ``local.new_codebuild_projects``, as PADRE's
+   is. The project uses the CodeConnection of the organization that owns the
+   repository, so that organization's connection must be able to see it.
+3. **The settings above in the mission's** ``.tfvars`` **file**, with the
+   mission's time-series database enabled and its own GitHub organization in
+   ``mcp_server_oauth_allowed_groups``.
+4. **Its own GitHub OAuth app**, registered in the mission's organization
+   against the mission's own callback URL.
+
+Nothing is shared between two missions' servers: each has its own function,
+API, secrets, token database, OAuth app and image repository.
 
 What Terraform creates
 ----------------------
@@ -136,9 +180,11 @@ Deployment playbook
 The steps are in the order that works. Each one says who does it and where,
 the command, what success looks like and what to do when it fails. Commands
 assume ``us-east-1`` as the default region, and the two repositories checked
-out side by side: this one (``sdc_aws_architecture``) and the server
-(``NASA-MCP-Server``, the ``PADRESat`` organization's repository, whose
-default branch is ``master``).
+out side by side: this one (``sdc_aws_architecture``) and the mission's
+server repository (for PADRE, ``NASA-MCP-Server`` in the ``PADRESat``
+organization, whose default branch is ``master``). The playbook is written
+with PADRE's names; another mission substitutes its own (see
+:ref:`mcp-server-another-mission`).
 
 Three people or roles are named:
 

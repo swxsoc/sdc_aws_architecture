@@ -27,7 +27,16 @@ locals {
     }
     padre = {
       base_repository_url = "https://github.com/PADRESat/sdc_aws_base_docker_image.git"
-      lambda_components   = toset(["processing", "sorting", "artifacts", "concating", "mcp"])
+      lambda_components   = toset(["processing", "sorting", "artifacts", "concating"])
+      # The mission's MCP server: its own fork of NASA-MCP-Server, or a
+      # repository compatible with it (the same buildspec.yml release flow
+      # and Lambda Web Adapter image). A mission without this entry gets no
+      # MCP image project. default_branch is the branch the repository
+      # builds from.
+      mcp_server = {
+        repository_url = "https://github.com/PADRESat/NASA-MCP-Server"
+        default_branch = "master"
+      }
     }
     swxsoc_pipeline = {
       base_repository_url = "https://github.com/swxsoc/swxsoc_pipeline_sdc_aws_base_docker_image"
@@ -76,17 +85,31 @@ locals {
       project_suffix = "concating_lambda"
       repository_url = "https://github.com/swxsoc/sdc_aws_concating_lambda"
     }
-    # The MCP server image. Unlike the components above, its repository
-    # belongs to one mission, so only that mission lists it.
-    mcp = {
-      project_suffix = "mcp_server"
-      repository_url = "https://github.com/PADRESat/NASA-MCP-Server"
-    }
   }
 
-  # Every source repository builds from main except the ones named here.
+  # The MCP server image projects. Unlike the Lambda components above, which
+  # every mission builds from one shared repository, each mission builds its
+  # MCP server from a repository of its own, named in its local.missions
+  # entry.
+  mission_mcp_projects = {
+    for mission_name, mission in local.missions :
+    "build_${mission_name}_sdc_aws_mcp_server" => {
+      name           = "build_${mission_name}_sdc_aws_mcp_server"
+      mission        = mission_name
+      service        = "mcp"
+      kind           = "image"
+      repository_url = mission.mcp_server.repository_url
+      connection_arn = lookup(local.github_org_connections, split("/", mission.mcp_server.repository_url)[3], "")
+    }
+    if can(mission.mcp_server)
+  }
+
+  # Every source repository builds from main except an MCP server repository
+  # whose mission names another branch.
   project_default_branches = {
-    build_padre_sdc_aws_mcp_server = "master"
+    for mission_name, mission in local.missions :
+    "build_${mission_name}_sdc_aws_mcp_server" => mission.mcp_server.default_branch
+    if can(mission.mcp_server)
   }
 
   mission_lambda_projects = {
@@ -168,6 +191,7 @@ locals {
     local.mission_base_projects,
     local.mission_architecture_projects,
     local.mission_lambda_projects,
+    local.mission_mcp_projects,
     local.executor_project,
     local.alert_project,
     local.base_architecture_project,

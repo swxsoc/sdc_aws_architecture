@@ -207,23 +207,33 @@ Image projects build on `main`, release tags, and pull requests. The repository
 buildspec skips deployment for pull requests. The image projects of a
 development-only mission (demo) have no release-tag filter group; see below.
 
-### The PADRE MCP server image
+### MCP server images
 
-`build_padre_sdc_aws_mcp_server` builds the PADRE MCP server image from
-`PADRESat/NASA-MCP-Server`. It is a Lambda component (`mcp`) that only PADRE's
-`local.missions` entry lists, because the repository belongs to that mission.
-The repository's default branch is `master`, so the project is named in
-`local.project_default_branches`: its source version and its push and
-pull-request webhook filters use `master`, while every other project stays on
-`main`. Only a release tag deploys: the repository's buildspec pushes the
+A mission's MCP server is built from a repository of its own: the mission's
+fork of `NASA-MCP-Server`, or a repository compatible with it, in the
+mission's GitHub organization. No MCP server repository is shared between
+missions, unlike the Lambda repositories. A mission that has one names it in
+an `mcp_server` entry of its `local.missions` entry (`repository_url` and
+`default_branch`), which creates `build_<mission>_sdc_aws_mcp_server` on the
+CodeConnection of the organization that owns the repository. The new project
+must also be listed in `local.new_service_roles` and
+`local.new_codebuild_projects`. A mission without the entry gets no MCP image
+project.
+
+PADRE is the only mission with one today: `build_padre_sdc_aws_mcp_server`
+builds from `PADRESat/NASA-MCP-Server`. That repository's default branch is
+`master`, so the project's source version and its push and pull-request
+webhook filters use `master`, while every other project stays on `main`. Only a release tag deploys: the repository's buildspec pushes the
 image and starts `build_padre_sdc_aws_pipeline_architecture` with
 `CDK_ENVIRONMENT=PRODUCTION` and `LAMBDA_PIPELINE=MCP`. A push to `master` or a
 pull request builds the image to validate it and stops there, because the
 server has no development function. The project is new, so it has a role of
 its own (`swxsoc-codebuild-padre-mcp-server`) and is created, not imported.
 
-The project carries one environment variable more than the others:
+An MCP image project carries one environment variable more than the others:
 `MCP_ENABLED_TOOLS`, the comma-joined `mcp_image_enabled_tools` variable. The
+variable is one list for every mission's MCP image; split it by mission when a
+second mission needs a different list. The
 repository's buildspec installs only those tools' dependencies in the image,
 so the list must contain every tool in the pipeline root's
 `mcp_server_enabled_tools`, and a change needs a new release tag to reach an
