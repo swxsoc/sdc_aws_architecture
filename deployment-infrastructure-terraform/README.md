@@ -16,7 +16,7 @@ MCP server image project, for 49 managed projects.
 | Mission base images | `build_<mission>_sdc_aws_base_docker_image` for demo, gdctb, hermes, impax, padre, swxsoc_pipeline | 6 |
 | Mission architecture | `build_<mission>_sdc_aws_pipeline_architecture` for the same six missions | 6 |
 | Mission Lambda images | processing, sorting, and artifact projects for every mission, plus PADRE and GDCTB concating | 20 |
-| MCP server image (new) | `build_padre_sdc_aws_mcp_server` | 1 |
+| MCP server image | `build_<mission>_sdc_aws_mcp_server` | 1 |
 | Executor image | `build_aws_sdc_executor_lambda_function` | 1 |
 | Alert image | `build_aws_sdc_alert_lambda_function` | 1 |
 | Base architecture (new) | `build_swxsoc_sdc_aws_base_architecture` | 1 |
