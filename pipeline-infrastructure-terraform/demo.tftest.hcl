@@ -218,6 +218,16 @@ run "demo_tfvars_all_lambdas" {
     error_message = "The craft bucket, the only instrument bucket, must fan out every data level to the processing and artifacts Lambdas."
   }
 
+  # S3 rejects overlapping prefixes for the same event type, so each level is
+  # matched as a folder (l1/), not as a bare name that also matches l1c.
+  assert {
+    condition = alltrue([
+      for n in resource.aws_s3_bucket_notification.pf_bucket_notification :
+      [for t in n.topic : t.filter_prefix] == [for level in var.valid_data_levels : "${level}/"]
+    ])
+    error_message = "Each data level's notification prefix must end in a slash so that levels such as l1 and l1c do not overlap."
+  }
+
   assert {
     condition = (
       resource.aws_lambda_function.aws_sdc_processing_lambda_function[0].environment[0].variables["SWXSOC_MISSION"] == "demo" &&
