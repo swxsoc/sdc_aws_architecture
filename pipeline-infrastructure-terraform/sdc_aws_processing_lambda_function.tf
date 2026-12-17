@@ -280,12 +280,15 @@ resource "aws_s3_bucket_notification" "pf_bucket_notification" {
 
   bucket = aws_s3_bucket.sdc_buckets[local.instrument_bucket_names[count.index]].id
 
+  # The trailing slash keeps one level from being a prefix of another (l1 and
+  # l1c): S3 rejects overlapping prefixes for the same event type. Objects are
+  # stored under <level>/, the same prefix the reconciliation Lambda checks.
   dynamic "topic" {
     for_each = local.data_levels
     content {
       topic_arn     = aws_sns_topic.sns_topics[local.instrument_bucket_names[count.index]].arn
       events        = ["s3:ObjectCreated:*"]
-      filter_prefix = local.data_levels[topic.key]
+      filter_prefix = "${topic.value}/"
     }
   }
 
