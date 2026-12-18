@@ -87,12 +87,12 @@ enable_mcp_server               = true
 mcp_function_private_ecr_name   = "padre_sdc_aws_mcp_server"
 mcp_server_oauth_allowed_groups = ["PADRESat"] # GitHub organizations whose members may sign in
 
-# Flip to true once the first image is in the ECR repository, the OAuth secret
-# is filled and scripts/create_mcp_token_store.sh has run, and merge the flip
-# to main before applying it: a release build of the server deploys from
-# main and reads this flag there. Until main says true, a release build
-# pushes its image and deploys nothing.
-enable_mcp_lambda = false
+# On since the first image reached the ECR repository, the OAuth secret was
+# filled and scripts/create_mcp_token_store.sh had run. A release build of the
+# server deploys from main and reads this flag there, so setting it back to
+# false stops deployments, and the next full apply of prod-padre then removes
+# the function. A hand apply of prod-padre must pass -var mcp_image_tag=<tag>.
+enable_mcp_lambda = true
 
 # Optional custom domain. Empty serves the API's own execute-api address. The
 # likely name is mcp.padre.swsoc.smce.nasa.gov, which has not been confirmed;
