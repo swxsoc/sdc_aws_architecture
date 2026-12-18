@@ -1260,6 +1260,121 @@ run "plan_rds_operator_prefix_list" {
   }
 }
 
+# The MCP server is production only. A mission's tfvars file is shared by its
+# dev and prod workspaces, so both flags being on, with no image tag and no
+# OAuth secret to read, must leave a development workspace untouched.
+run "plan_dev_ignores_mcp_server" {
+  command = plan
+
+  variables {
+    deployment_region                    = "us-east-1"
+    mission_name                         = "swxsoc_pipeline"
+    instrument_names                     = ["reach"]
+    include_craft_instrument             = false
+    valid_data_levels                    = ["raw", "l0", "l1"]
+    timestream_database_name             = "swxsoc_pipeline_sdc_aws_logs"
+    timestream_s3_logs_table_name        = "swxsoc_pipeline_sdc_aws_s3_bucket_log_table"
+    incoming_bucket_name                 = "swxsoc-pipeline-incoming"
+    s3_server_access_logs_bucket_name    = "swxsoc-pipeline-s3-server-access-logs"
+    sorting_function_private_ecr_name    = "swxsoc_pipeline_sdc_aws_sorting_lambda"
+    artifacts_function_private_ecr_name  = "swxsoc_pipeline_sdc_aws_artifacts_lambda"
+    processing_function_private_ecr_name = "swxsoc_pipeline_sdc_aws_processing_lambda"
+    concating_function_private_ecr_name  = "swxsoc_pipeline_sdc_aws_concating_lambda"
+    docker_base_public_ecr_name          = "swxsoc-pipeline-docker-lambda-base"
+    needs_concating                      = true
+    enable_grafana_secret                = false
+    comms_platform                       = "mattermost"
+    enable_mattermost                    = true
+    enable_processing_lambda             = false
+    enable_sorting_lambda                = true
+    enable_artifacts_lambda              = false
+    enable_concating_lambda              = false
+    adopt_existing_lambda_log_groups     = false
+    sf_image_tag                         = "test-immutable-sha"
+    rds_operator_prefix_list_name        = "swxsoc-rds-operator-access"
+    enable_timeseries_database           = true
+    enable_mcp_server                    = true
+    enable_mcp_lambda                    = true
+    mcp_server_oauth_allowed_groups      = ["example-org"]
+    mcp_server_hostname                  = "mcp.example.test"
+    mcp_server_certificate_arn           = "arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-000000000000"
+  }
+
+  override_data {
+    target = data.aws_vpc.default
+    values = {
+      id = "vpc-123456"
+    }
+  }
+
+  override_data {
+    target = data.aws_caller_identity.current
+    values = {
+      account_id = "123456789012"
+    }
+  }
+
+  override_data {
+    target = data.aws_secretsmanager_secret.mattermost[0]
+    values = {
+      arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:swxsoc/dev/swxsoc-pipeline/communications/mattermost"
+      id  = "swxsoc/dev/swxsoc-pipeline/communications/mattermost"
+      tags = {
+        Environment = "Development"
+        ManagedBy   = "external"
+        Mission     = "swxsoc_pipeline"
+        Service     = "communications"
+      }
+    }
+  }
+
+  override_data {
+    target          = data.aws_secretsmanager_secret_version.mattermost[0]
+    override_during = plan
+    values = {
+      secret_string = "{\"channel_id\":\"channel-123\",\"token\":\"token-123\"}"
+    }
+  }
+
+  override_data {
+    target = data.aws_ec2_managed_prefix_list.rds_operators[0]
+    values = {
+      id   = "pl-0123456789abcdef0"
+      name = "swxsoc-rds-operator-access"
+    }
+  }
+
+  assert {
+    condition = (
+      length(resource.aws_ecr_repository.mcp_server) == 0 &&
+      length(resource.aws_security_group.mcp_server) == 0 &&
+      length(resource.aws_secretsmanager_secret.mcp_server_service) == 0 &&
+      length(resource.aws_secretsmanager_secret.mcp_server_oauth) == 0 &&
+      length(data.aws_secretsmanager_secret_version.mcp_server_oauth) == 0 &&
+      length(resource.aws_apigatewayv2_api.mcp_server) == 0 &&
+      length(resource.aws_apigatewayv2_stage.mcp_server) == 0 &&
+      length(resource.aws_cloudwatch_log_group.mcp_server_api) == 0 &&
+      length(resource.aws_apigatewayv2_domain_name.mcp_server) == 0
+    )
+    error_message = "A development workspace must not create the MCP server's repository, secrets, security group, API or custom domain, even with the flags on."
+  }
+
+  assert {
+    condition = (
+      length(resource.aws_lambda_function.mcp_server) == 0 &&
+      length(resource.aws_iam_role.mcp_server) == 0 &&
+      length(resource.aws_cloudwatch_log_group.mcp_server) == 0 &&
+      length(resource.aws_apigatewayv2_integration.mcp_server) == 0 &&
+      length(resource.aws_apigatewayv2_route.mcp_server) == 0 &&
+      length(resource.aws_lambda_permission.mcp_server_api) == 0 &&
+      output.mcp_server_url == null &&
+      output.mcp_server_oauth_callback_url == null &&
+      output.mcp_server_ecr_repository_url == null
+    )
+    error_message = "A development workspace must not create the MCP server function or route anything to it, even with the flags on."
+  }
+}
+
 # Pipeline health defaults: every workspace gets the alert topic, the
 # per-stage alarms and log filters, the reconciliation Lambda, the composite
 # alarm and the dashboard, and nothing is subscribed until a mission opts in.

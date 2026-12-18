@@ -29,6 +29,8 @@ This repository contains Terraform configurations for managing AWS infrastructur
 - Components:
   - Mission-specific configurations (`hermes.tfvars`, `padre.tfvars`, `impax.tfvars`, `gdctb.tfvars`, `demo.tfvars`)
   - Lambda functions for artifacts, processing, and sorting
+  - Optional production-only extras a mission turns on: a time-series database
+    and an MCP server Lambda behind an API Gateway HTTP API (PADRE)
   - Pipeline-specific infrastructure
   - New general pipeline config: `swxsoc_pipeline.tfvars` (REACH as the first instrument, mission name `swxsoc_pipeline`)
 
@@ -36,9 +38,9 @@ This repository contains Terraform configurations for managing AWS infrastructur
 - Managed in `deployment-infrastructure-terraform/`
 - Uses a dedicated S3 state key and the default workspace
 - Declaratively imports all 33 live CodeBuild projects and adds one dedicated
-  base-architecture project, the six GDC Trailblazer (gdctb) projects, and the
-  five demo mission projects, and the demo smoke test, for 48 managed projects
-  in total
+  base-architecture project, the eight GDC Trailblazer (gdctb) projects, the
+  five demo mission projects, the demo smoke test, and the PADRE MCP server
+  image project, for 49 managed projects in total
 - Owns their predictable service roles, policies, webhooks, log groups, and tags
 - Generates a mission's standard projects from one entry in `local.missions`
 - Manages the eleven dependency rebuild triggers, the PADRE reprocessing job,
@@ -211,11 +213,17 @@ pushing an immutable image tag. The downstream build accepts either `MISSION`
 or the legacy `MISSION_NAME`, selects the matching `dev-<mission>` or
 `prod-<mission>` Terraform workspace, and applies the triggering component's
 image tag. `LAMBDA_PIPELINE` must be one of `PROCESSING`, `SORTING`, `ARTIFACTS`,
-or `CONCATING` when `TAG` is supplied. `EXECUTOR` and `ALERT` are also
+`CONCATING`, or `MCP` when `TAG` is supplied. `EXECUTOR` and `ALERT` are also
 supported: they use the base Terraform root and its `default` workspace, and
 the executor and alert image builds invoke the dedicated
 `build_swxsoc_sdc_aws_base_architecture` project rather than a mission
 architecture project.
+
+`MCP` deploys a mission's MCP server function, which exists only in a
+production workspace that has both `enable_mcp_server` and `enable_mcp_lambda`
+on. Anywhere else the build says so and ends without deploying, so the first
+image can be built before the function is turned on. See
+`docs/user-guide/mcp-server.rst`.
 
 Mission image deployments require an explicit `CDK_ENVIRONMENT` of
 `DEVELOPMENT` or `PRODUCTION`; executor and alert deployments always use the
@@ -227,8 +235,8 @@ builds; Git tags in the checked-out architecture commit are never used to
 infer the environment of a downstream Lambda image build.
 
 The build jobs pass immutable image tags into Terraform. For a manual pipeline
-apply, pass an immutable `pf_image_tag`, `sf_image_tag`, `af_image_tag`, and/or
-`cf_image_tag` for every enabled private-ECR Lambda. For a manual base apply,
+apply, pass an immutable `pf_image_tag`, `sf_image_tag`, `af_image_tag`,
+`cf_image_tag`, and/or `mcp_image_tag` for every enabled private-ECR Lambda. For a manual base apply,
 pass an immutable `ef_image_tag` and `alert_image_tag`. Terraform rejects missing image selections
 and the mutable `latest` tag before a Lambda can be changed. Always review the
 plan, and never apply an unexpected delete or replacement.
@@ -293,8 +301,8 @@ The base and pipeline roots enforce `Mission`, `Service`, `Environment`,
 tags. The deployment root applies the same complete map to every taggable
 CodeBuild and IAM resource. Shared pipeline resources use
 `Service=sdc-aws-pipeline`; component resources override that with `executor`,
-`processing`, `sorting`, `artifacts`, `concating`, `container-base`, or
-`terraform-deployment` as appropriate.
+`processing`, `sorting`, `artifacts`, `concating`, `timeseries`, `mcp`,
+`container-base`, or `terraform-deployment` as appropriate.
 
 ### Pipeline status dashboard
 
@@ -332,6 +340,13 @@ include `swxsoc/prod/hermes/processing/rds` and
 services use a purpose-specific service path, such as
 `swxsoc/dev/swxsoc-pipeline/communications/mattermost`. Terraform applies
 the same `Mission`, `Service`, and `Environment` tags to managed secrets.
+
+A mission with an MCP server has two more in production:
+`swxsoc/prod/<mission>/mcp/service`, whose values Terraform generates, and
+`swxsoc/prod/<mission>/mcp/oauth`, which Terraform creates empty and an
+operator fills with the OAuth app's `client_id` and `client_secret`. The
+server reads the time-series database with
+`swxsoc/prod/<mission>/timeseries/mcp-readonly`.
 
 Communications platforms are explicit per mission: PADRE selects Slack,
 HERMES preserves legacy auto-detection, the existing iMPAX plus SWxSOC
