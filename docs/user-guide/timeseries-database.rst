@@ -25,7 +25,9 @@ For ``prod-padre`` the names are:
 - **Instance** ``prod-padre-timeseries-db``: Postgres 17, ``db.t4g.small``,
   50 GiB of ``gp3`` storage that autoscales to 200 GiB. Storage is encrypted,
   automated backups are kept for 7 days, and deletion protection and a final
-  snapshot are on.
+  snapshot are on. IAM database authentication is on, so a role that has been
+  granted ``rds_iam`` can sign in with a short-lived token; the roles created
+  here are not granted it and sign in with their passwords.
 - **Database** ``padre_timeseries``, owned by ``timeseries_admin``.
 - **Security group** that admits port 5432 from the mission Lambdas and from
   the operator prefix list named by ``rds_operator_prefix_list_name``. The

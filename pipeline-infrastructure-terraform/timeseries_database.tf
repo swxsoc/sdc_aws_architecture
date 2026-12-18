@@ -105,6 +105,11 @@ resource "aws_db_instance" "timeseries" {
   username = local.timeseries_admin_username
   password = random_password.timeseries_admin[0].result
 
+  # Lets a database role that has been granted rds_iam sign in with a
+  # short-lived IAM token. Roles without that grant, which includes every role
+  # this repository creates, keep signing in with their passwords.
+  iam_database_authentication_enabled = true
+
   # Operators sit outside the VPC, so the instance has a public endpoint. The
   # security group above is what limits who can reach it.
   publicly_accessible    = true

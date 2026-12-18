@@ -287,6 +287,11 @@ run "plan_production_timeseries_database" {
   }
 
   assert {
+    condition     = resource.aws_db_instance.timeseries[0].iam_database_authentication_enabled == true
+    error_message = "The time-series database should accept IAM database authentication."
+  }
+
+  assert {
     condition = (
       resource.aws_secretsmanager_secret.timeseries_admin[0].name == "swxsoc/prod/swxsoc-pipeline/timeseries/rds" &&
       resource.aws_secretsmanager_secret.timeseries_readonly[0].name == "swxsoc/prod/swxsoc-pipeline/timeseries/mcp-readonly"
