@@ -5,7 +5,9 @@ Time-series Database
 A mission can ask for a second Postgres instance that holds its time-series
 data, separate from the MetaTracker database the processing Lambdas write to.
 It exists so that readers of time-series data, such as the MCP server, never
-connect to the MetaTracker database.
+connect to the production MetaTracker database. A mission can point its MCP
+server at its development MetaTracker database instead; see
+:ref:`mcp-server-data-source`.
 
 Turning it on
 -------------

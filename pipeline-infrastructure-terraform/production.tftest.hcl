@@ -702,6 +702,355 @@ run "plan_production_mcp_server" {
     )
     error_message = "Without a hostname and certificate there should be no custom domain and the API's own endpoint should answer."
   }
+  assert {
+    condition = (
+      length(data.aws_secretsmanager_secret_version.mcp_server_dev_metatracker) == 0 &&
+      length(resource.aws_secretsmanager_secret.metatracker_readonly) == 0
+    )
+    error_message = "With the default data source the function should read no development MetaTracker secret."
+  }
+}
+
+# With mcp_server_data_source = "dev-metatracker" the function reads the
+# development MetaTracker database with the credentials the development
+# workspace stored. Its token store stays where it was, production creates
+# none of the development half, and the production MetaTracker database still
+# admits no MCP server.
+run "plan_production_mcp_server_reads_dev_metatracker" {
+  command = plan
+
+  variables {
+    deployment_region                    = "us-east-1"
+    mission_name                         = "swxsoc_pipeline"
+    instrument_names                     = ["reach"]
+    include_craft_instrument             = false
+    valid_data_levels                    = ["raw", "l0", "l1"]
+    timestream_database_name             = "swxsoc_pipeline_sdc_aws_logs"
+    timestream_s3_logs_table_name        = "swxsoc_pipeline_sdc_aws_s3_bucket_log_table"
+    incoming_bucket_name                 = "swxsoc-pipeline-incoming"
+    s3_server_access_logs_bucket_name    = "swxsoc-pipeline-s3-server-access-logs"
+    sorting_function_private_ecr_name    = "swxsoc_pipeline_sdc_aws_sorting_lambda"
+    artifacts_function_private_ecr_name  = "swxsoc_pipeline_sdc_aws_artifacts_lambda"
+    processing_function_private_ecr_name = "swxsoc_pipeline_sdc_aws_processing_lambda"
+    concating_function_private_ecr_name  = "swxsoc_pipeline_sdc_aws_concating_lambda"
+    docker_base_public_ecr_name          = "swxsoc-pipeline-docker-lambda-base"
+    needs_concating                      = true
+    enable_grafana_secret                = false
+    comms_platform                       = "mattermost"
+    enable_mattermost                    = true
+    enable_processing_lambda             = false
+    enable_sorting_lambda                = true
+    enable_artifacts_lambda              = false
+    enable_concating_lambda              = false
+    adopt_existing_lambda_log_groups     = false
+    sf_image_tag                         = "test-immutable-sha"
+    rds_operator_prefix_list_name        = "swxsoc-rds-operator-access"
+    enable_timeseries_database           = true
+    enable_mcp_server                    = true
+    enable_mcp_lambda                    = true
+    mcp_image_tag                        = "test-immutable-sha"
+    mcp_server_oauth_allowed_groups      = ["example-org", "other-org"]
+    mcp_server_data_source               = "dev-metatracker"
+  }
+
+  override_data {
+    target = data.aws_vpc.default
+    values = {
+      id = "vpc-123456"
+    }
+  }
+
+  override_data {
+    target = data.aws_caller_identity.current
+    values = {
+      account_id = "123456789012"
+    }
+  }
+
+  override_data {
+    target = data.aws_secretsmanager_secret.mattermost[0]
+    values = {
+      arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:swxsoc/prod/swxsoc-pipeline/communications/mattermost"
+      id  = "swxsoc/prod/swxsoc-pipeline/communications/mattermost"
+      tags = {
+        Environment = "Production"
+        ManagedBy   = "external"
+        Mission     = "swxsoc_pipeline"
+        Service     = "communications"
+      }
+    }
+  }
+
+  override_data {
+    target          = data.aws_secretsmanager_secret_version.mattermost[0]
+    override_during = plan
+    values = {
+      secret_string = "{\"channel_id\":\"channel-123\",\"token\":\"token-123\"}"
+    }
+  }
+
+  override_data {
+    target = data.aws_ec2_managed_prefix_list.rds_operators[0]
+    values = {
+      id   = "pl-0123456789abcdef0"
+      name = "swxsoc-rds-operator-access"
+    }
+  }
+
+  override_data {
+    target          = data.aws_secretsmanager_secret_version.mcp_server_oauth[0]
+    override_during = plan
+    values = {
+      secret_string = "{\"client_id\":\"client-id-123\",\"client_secret\":\"client-secret-123\"}"
+    }
+  }
+
+  override_data {
+    target          = data.aws_secretsmanager_secret_version.mcp_server_dev_metatracker[0]
+    override_during = plan
+    values = {
+      secret_string = "{\"username\":\"mcp_readonly\",\"password\":\"readonly-password-123\",\"host\":\"dev-db.example.test\",\"port\":5432,\"dbname\":\"dev_swxsoc_pipeline_db\",\"engine\":\"postgres\"}"
+    }
+  }
+
+  assert {
+    condition = (
+      resource.aws_lambda_function.mcp_server[0].environment[0].variables["DB_HOST"] == "dev-db.example.test" &&
+      resource.aws_lambda_function.mcp_server[0].environment[0].variables["DB_PORT"] == "5432" &&
+      resource.aws_lambda_function.mcp_server[0].environment[0].variables["DB_USER"] == "mcp_readonly" &&
+      nonsensitive(resource.aws_lambda_function.mcp_server[0].environment[0].variables["DB_PASSWORD"]) == "readonly-password-123" &&
+      resource.aws_lambda_function.mcp_server[0].environment[0].variables["VALID_DATABASES"] == "dev_swxsoc_pipeline_db" &&
+      resource.aws_lambda_function.mcp_server[0].environment[0].variables["DEFAULT_DATABASE"] == "dev_swxsoc_pipeline_db"
+    )
+    error_message = "The function should read the development MetaTracker database with the host, port, database, role and password from the development workspace's secret."
+  }
+
+  assert {
+    condition = (
+      resource.aws_lambda_function.mcp_server[0].environment[0].variables["TOKEN_DB_NAME"] == "swxsoc_pipeline_mcp" &&
+      resource.aws_lambda_function.mcp_server[0].environment[0].variables["TOKEN_DB_USER"] == "token_manager" &&
+      resource.aws_lambda_function.mcp_server[0].environment[0].variables["QUERY_TIMEOUT"] == "15" &&
+      length(resource.aws_lambda_function.mcp_server[0].environment[0].variables) == 36
+    )
+    error_message = "Changing what the tools read should leave the token store, the query timeout and the number of settings as they were."
+  }
+
+  assert {
+    condition = (
+      length(resource.random_password.metatracker_readonly) == 0 &&
+      length(resource.aws_secretsmanager_secret.metatracker_readonly) == 0 &&
+      length(resource.aws_secretsmanager_secret_version.metatracker_readonly) == 0 &&
+      length(data.aws_security_groups.mcp_server_function) == 0 &&
+      length([
+        for rule in resource.aws_security_group.rds_sg.ingress : rule
+        if rule.description == "MCP server function"
+      ]) == 0 &&
+      length([
+        for rule in resource.aws_security_group.timeseries_db_sg[0].ingress : rule
+        if rule.description == "MCP server function"
+      ]) == 1
+    )
+    error_message = "Production should create none of the development half, should not admit the function to its own MetaTracker database, and should keep admitting it to the time-series instance for the token store."
+  }
+}
+
+# The secret the development workspace stores has to be complete: a plan with
+# one that lacks the password is refused.
+run "reject_mcp_server_dev_metatracker_incomplete_secret" {
+  command = plan
+
+  variables {
+    deployment_region                    = "us-east-1"
+    mission_name                         = "swxsoc_pipeline"
+    instrument_names                     = ["reach"]
+    include_craft_instrument             = false
+    valid_data_levels                    = ["raw", "l0", "l1"]
+    timestream_database_name             = "swxsoc_pipeline_sdc_aws_logs"
+    timestream_s3_logs_table_name        = "swxsoc_pipeline_sdc_aws_s3_bucket_log_table"
+    incoming_bucket_name                 = "swxsoc-pipeline-incoming"
+    s3_server_access_logs_bucket_name    = "swxsoc-pipeline-s3-server-access-logs"
+    sorting_function_private_ecr_name    = "swxsoc_pipeline_sdc_aws_sorting_lambda"
+    artifacts_function_private_ecr_name  = "swxsoc_pipeline_sdc_aws_artifacts_lambda"
+    processing_function_private_ecr_name = "swxsoc_pipeline_sdc_aws_processing_lambda"
+    concating_function_private_ecr_name  = "swxsoc_pipeline_sdc_aws_concating_lambda"
+    docker_base_public_ecr_name          = "swxsoc-pipeline-docker-lambda-base"
+    needs_concating                      = true
+    enable_grafana_secret                = false
+    comms_platform                       = "mattermost"
+    enable_mattermost                    = true
+    enable_processing_lambda             = false
+    enable_sorting_lambda                = true
+    enable_artifacts_lambda              = false
+    enable_concating_lambda              = false
+    adopt_existing_lambda_log_groups     = false
+    sf_image_tag                         = "test-immutable-sha"
+    rds_operator_prefix_list_name        = "swxsoc-rds-operator-access"
+    enable_timeseries_database           = true
+    enable_mcp_server                    = true
+    enable_mcp_lambda                    = true
+    mcp_image_tag                        = "test-immutable-sha"
+    mcp_server_oauth_allowed_groups      = ["example-org", "other-org"]
+    mcp_server_data_source               = "dev-metatracker"
+  }
+
+  override_data {
+    target = data.aws_vpc.default
+    values = {
+      id = "vpc-123456"
+    }
+  }
+
+  override_data {
+    target = data.aws_caller_identity.current
+    values = {
+      account_id = "123456789012"
+    }
+  }
+
+  override_data {
+    target = data.aws_secretsmanager_secret.mattermost[0]
+    values = {
+      arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:swxsoc/prod/swxsoc-pipeline/communications/mattermost"
+      id  = "swxsoc/prod/swxsoc-pipeline/communications/mattermost"
+      tags = {
+        Environment = "Production"
+        ManagedBy   = "external"
+        Mission     = "swxsoc_pipeline"
+        Service     = "communications"
+      }
+    }
+  }
+
+  override_data {
+    target          = data.aws_secretsmanager_secret_version.mattermost[0]
+    override_during = plan
+    values = {
+      secret_string = "{\"channel_id\":\"channel-123\",\"token\":\"token-123\"}"
+    }
+  }
+
+  override_data {
+    target = data.aws_ec2_managed_prefix_list.rds_operators[0]
+    values = {
+      id   = "pl-0123456789abcdef0"
+      name = "swxsoc-rds-operator-access"
+    }
+  }
+
+  override_data {
+    target          = data.aws_secretsmanager_secret_version.mcp_server_oauth[0]
+    override_during = plan
+    values = {
+      secret_string = "{\"client_id\":\"client-id-123\",\"client_secret\":\"client-secret-123\"}"
+    }
+  }
+
+  override_data {
+    target          = data.aws_secretsmanager_secret_version.mcp_server_dev_metatracker[0]
+    override_during = plan
+    values = {
+      secret_string = "{\"username\":\"mcp_readonly\",\"host\":\"dev-db.example.test\",\"port\":5432,\"dbname\":\"dev_swxsoc_pipeline_db\",\"engine\":\"postgres\"}"
+    }
+  }
+
+  expect_failures = [
+    data.aws_secretsmanager_secret_version.mcp_server_dev_metatracker,
+  ]
+}
+
+# Only the two known sources are accepted.
+run "reject_unknown_mcp_server_data_source" {
+  command = plan
+
+  variables {
+    deployment_region                    = "us-east-1"
+    mission_name                         = "swxsoc_pipeline"
+    instrument_names                     = ["reach"]
+    include_craft_instrument             = false
+    valid_data_levels                    = ["raw", "l0", "l1"]
+    timestream_database_name             = "swxsoc_pipeline_sdc_aws_logs"
+    timestream_s3_logs_table_name        = "swxsoc_pipeline_sdc_aws_s3_bucket_log_table"
+    incoming_bucket_name                 = "swxsoc-pipeline-incoming"
+    s3_server_access_logs_bucket_name    = "swxsoc-pipeline-s3-server-access-logs"
+    sorting_function_private_ecr_name    = "swxsoc_pipeline_sdc_aws_sorting_lambda"
+    artifacts_function_private_ecr_name  = "swxsoc_pipeline_sdc_aws_artifacts_lambda"
+    processing_function_private_ecr_name = "swxsoc_pipeline_sdc_aws_processing_lambda"
+    concating_function_private_ecr_name  = "swxsoc_pipeline_sdc_aws_concating_lambda"
+    docker_base_public_ecr_name          = "swxsoc-pipeline-docker-lambda-base"
+    needs_concating                      = true
+    enable_grafana_secret                = false
+    comms_platform                       = "mattermost"
+    enable_mattermost                    = true
+    enable_processing_lambda             = false
+    enable_sorting_lambda                = true
+    enable_artifacts_lambda              = false
+    enable_concating_lambda              = false
+    adopt_existing_lambda_log_groups     = false
+    sf_image_tag                         = "test-immutable-sha"
+    rds_operator_prefix_list_name        = "swxsoc-rds-operator-access"
+    enable_timeseries_database           = true
+    enable_mcp_server                    = true
+    enable_mcp_lambda                    = true
+    mcp_image_tag                        = "test-immutable-sha"
+    mcp_server_oauth_allowed_groups      = ["example-org", "other-org"]
+    mcp_server_data_source               = "metatracker"
+  }
+
+  override_data {
+    target = data.aws_vpc.default
+    values = {
+      id = "vpc-123456"
+    }
+  }
+
+  override_data {
+    target = data.aws_caller_identity.current
+    values = {
+      account_id = "123456789012"
+    }
+  }
+
+  override_data {
+    target = data.aws_secretsmanager_secret.mattermost[0]
+    values = {
+      arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:swxsoc/prod/swxsoc-pipeline/communications/mattermost"
+      id  = "swxsoc/prod/swxsoc-pipeline/communications/mattermost"
+      tags = {
+        Environment = "Production"
+        ManagedBy   = "external"
+        Mission     = "swxsoc_pipeline"
+        Service     = "communications"
+      }
+    }
+  }
+
+  override_data {
+    target          = data.aws_secretsmanager_secret_version.mattermost[0]
+    override_during = plan
+    values = {
+      secret_string = "{\"channel_id\":\"channel-123\",\"token\":\"token-123\"}"
+    }
+  }
+
+  override_data {
+    target = data.aws_ec2_managed_prefix_list.rds_operators[0]
+    values = {
+      id   = "pl-0123456789abcdef0"
+      name = "swxsoc-rds-operator-access"
+    }
+  }
+
+  override_data {
+    target          = data.aws_secretsmanager_secret_version.mcp_server_oauth[0]
+    override_during = plan
+    values = {
+      secret_string = "{\"client_id\":\"client-id-123\",\"client_secret\":\"client-secret-123\"}"
+    }
+  }
+
+  expect_failures = [
+    var.mcp_server_data_source,
+  ]
 }
 
 # A hostname and its certificate put the server on a custom domain: only that

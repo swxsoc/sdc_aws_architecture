@@ -458,6 +458,17 @@ variable "mcp_image_tag" {
   }
 }
 
+variable "mcp_server_data_source" {
+  type        = string
+  description = "Which database the MCP server's tools read. timeseries is the mission's time-series database. dev-metatracker is the MetaTracker database of the mission's development workspace: that workspace then stores read-only credentials for it and admits the server function's security group, and the production workspace gives those credentials to the function. The server takes one database host, so this is a choice and not an addition."
+  default     = "timeseries"
+
+  validation {
+    condition     = contains(["timeseries", "dev-metatracker"], var.mcp_server_data_source)
+    error_message = "mcp_server_data_source must be timeseries or dev-metatracker."
+  }
+}
+
 variable "mcp_function_private_ecr_name" {
   type        = string
   description = "Name of the ECR repository for the MCP server image; the function is named after it. Empty uses <mission_name>_sdc_aws_mcp_server, the name the server repository's build pushes to."

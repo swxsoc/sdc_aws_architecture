@@ -5,9 +5,10 @@
 // An optional MCP server for the mission: one container-image Lambda function
 // behind an API Gateway HTTP API. The image is built from the server's own
 // repository and carries the AWS Lambda Web Adapter, so the server runs in it
-// unchanged. It reads the time-series database as the read-only role, keeps
-// its bearer tokens and browser sessions in a second database on the same
-// instance, and is created only in production, like that database.
+// unchanged. It reads one database as a read-only role: the time-series
+// database unless mcp_server_data_source says otherwise. It keeps its bearer
+// tokens and browser sessions in a second database on the time-series
+// instance, and is created only in production, like that instance.
 //
 // Two flags follow the bootstrap order of the other image Lambdas:
 // enable_mcp_server creates everything that can exist before an image does
@@ -53,6 +54,37 @@ locals {
   ]) : toset([])
 
   mcp_server_oauth_credentials = local.create_mcp_lambda ? jsondecode(data.aws_secretsmanager_secret_version.mcp_server_oauth[0].secret_string) : { client_id = "", client_secret = "" }
+
+  # Mission data: the one database the server's tools read, and the read-only
+  # role they read it as. The time-series values are the ones its mcp-readonly
+  # secret is built from; the development MetaTracker values come from the
+  # secret the development workspace stores (metatracker_readonly.tf). Only
+  # the password is kept out of plans. Without a function there is nothing to
+  # configure, and neither database is looked at.
+  mcp_server_dev_metatracker_json = one(data.aws_secretsmanager_secret_version.mcp_server_dev_metatracker[*].secret_string)
+  mcp_server_database = (
+    !local.create_mcp_lambda ? {
+      host     = ""
+      port     = ""
+      name     = ""
+      user     = ""
+      password = ""
+    } :
+    local.mcp_server_reads_dev_metatracker ? {
+      host     = nonsensitive(tostring(jsondecode(local.mcp_server_dev_metatracker_json).host))
+      port     = nonsensitive(tostring(jsondecode(local.mcp_server_dev_metatracker_json).port))
+      name     = nonsensitive(tostring(jsondecode(local.mcp_server_dev_metatracker_json).dbname))
+      user     = nonsensitive(tostring(jsondecode(local.mcp_server_dev_metatracker_json).username))
+      password = tostring(jsondecode(local.mcp_server_dev_metatracker_json).password)
+    } :
+    {
+      host     = aws_db_instance.timeseries[0].address
+      port     = tostring(aws_db_instance.timeseries[0].port)
+      name     = aws_db_instance.timeseries[0].db_name
+      user     = local.timeseries_readonly_username
+      password = random_password.timeseries_readonly[0].result
+    }
+  )
 }
 
 ///////////////////////////////////////
@@ -80,13 +112,15 @@ resource "aws_ecr_lifecycle_policy" "mcp_server" {
 // Network
 ///////////////////////////////////////
 
-// The function's own security group, so the time-series database can admit
-// the MCP server without admitting it to the MetaTracker database, which
-// trusts the shared Lambda security group. Nothing connects to the function
+// The function's own security group, so a database can admit the MCP server
+// by itself: the time-series database does, and so does a development
+// MetaTracker database the server is pointed at (metatracker_readonly.tf).
+// The production MetaTracker database trusts the shared Lambda security
+// group, which the function is not in. Nothing connects to the function
 // inside the VPC: API Gateway invokes it through the Lambda service.
 //
-// Outbound, the function needs two things only: Postgres, for the time-series
-// database and its token store, and HTTPS, for the OAuth provider. Name
+// Outbound, the function needs two things only: Postgres, for the database it
+// reads and its token store, and HTTPS, for the OAuth provider. Name
 // lookups go to the VPC's own resolver, which security groups do not filter,
 // so they need no rule.
 resource "aws_security_group" "mcp_server" {
@@ -193,6 +227,26 @@ data "aws_secretsmanager_secret_version" "mcp_server_oauth" {
         try(length(trimspace(jsondecode(self.secret_string).client_secret)) > 0, false)
       )
       error_message = "The MCP server OAuth secret JSON must contain non-empty string keys named client_id and client_secret."
+    }
+  }
+}
+
+// With mcp_server_data_source = "dev-metatracker", the read-only credentials
+// the mission's development workspace stored (metatracker_readonly.tf). Like
+// the OAuth secret they are looked up by name once the function is wanted, so
+// a secret that is missing or incomplete fails the plan. Apply the
+// development workspace first.
+data "aws_secretsmanager_secret_version" "mcp_server_dev_metatracker" {
+  count     = local.create_mcp_lambda && local.mcp_server_reads_dev_metatracker ? 1 : 0
+  secret_id = local.dev_metatracker_readonly_secret_name
+
+  lifecycle {
+    postcondition {
+      condition = alltrue([
+        for key in ["host", "port", "dbname", "username", "password"] :
+        try(length(trimspace(tostring(jsondecode(self.secret_string)[key]))) > 0, false)
+      ])
+      error_message = "The development MetaTracker read-only secret JSON must contain non-empty keys named host, port, dbname, username and password."
     }
   }
 }
@@ -321,18 +375,19 @@ resource "aws_lambda_function" "mcp_server" {
       TOKEN_DB_USER     = "token_manager"
       TOKEN_DB_PASSWORD = random_password.mcp_server_token_db[0].result
 
-      # Mission data: the time-series database, as the read-only role. These
-      # are the values the mcp-readonly secret is built from.
-      DB_HOST          = aws_db_instance.timeseries[0].address
-      DB_PORT          = tostring(aws_db_instance.timeseries[0].port)
-      DB_USER          = local.timeseries_readonly_username
-      DB_PASSWORD      = random_password.timeseries_readonly[0].result
-      VALID_DATABASES  = aws_db_instance.timeseries[0].db_name
-      DEFAULT_DATABASE = aws_db_instance.timeseries[0].db_name
+      # Mission data: the database mcp_server_data_source names, as its
+      # read-only role (local.mcp_server_database).
+      DB_HOST          = local.mcp_server_database.host
+      DB_PORT          = local.mcp_server_database.port
+      DB_USER          = local.mcp_server_database.user
+      DB_PASSWORD      = local.mcp_server_database.password
+      VALID_DATABASES  = local.mcp_server_database.name
+      DEFAULT_DATABASE = local.mcp_server_database.name
       DB_TIMEOUT       = "10"
-      # The statement timeout of the mcp_readonly role
-      # (scripts/create_timeseries_readonly_role.sh). The server sets its own
-      # on every connection, which would override the role's, so the two are
+      # The statement timeout of the mcp_readonly role, which both
+      # scripts/create_timeseries_readonly_role.sh and
+      # scripts/create_metatracker_readonly_role.sh set. The server sets its
+      # own on every connection, which would override the role's, so they are
       # kept equal. It is under the 30 seconds an HTTP API waits, so a slow
       # query comes back as a tool error and not as a gateway timeout.
       QUERY_TIMEOUT = "15"

@@ -3,7 +3,7 @@
 MCP Server
 ==========
 A mission can ask for its MCP server, the service that lets an LLM client query
-the mission's time-series data. It runs as one container-image Lambda function
+one of the mission's databases. It runs as one container-image Lambda function
 behind an API Gateway HTTP API. The image is built from the server's own
 repository and carries the AWS Lambda Web Adapter, so the same server that runs
 on-premises under Docker Compose runs in the function unchanged.
@@ -16,10 +16,11 @@ shared between missions, unlike the Lambda repositories. PADRE's is
 ``PADRESat/NASA-MCP-Server``, and this page uses PADRE's names throughout;
 see :ref:`mcp-server-another-mission` for what another mission changes.
 
-The function reads the time-series database as the read-only role and keeps
-the bearer tokens and browser sessions it issues in a second database on the
-same instance. Nothing is kept in the function's memory, so any number of
-copies of it can answer.
+The function reads one database as a read-only role: the time-series database,
+unless ``mcp_server_data_source`` names another
+(:ref:`mcp-server-data-source`). It keeps the bearer tokens and browser
+sessions it issues in a second database on the time-series instance. Nothing
+is kept in the function's memory, so any number of copies of it can answer.
 
 Turning it on
 -------------
@@ -97,7 +98,9 @@ For ``prod-padre`` the names are as follows. With ``enable_mcp_server``:
   outbound traffic on two ports only: 443, for the OAuth provider, and 5432,
   for the database. The time-series database's security group admits this
   group on 5432. It is not the shared Lambda security group, so the function
-  cannot reach the MetaTracker database.
+  cannot reach the production MetaTracker database. A development MetaTracker
+  database admits it only while the server is pointed there
+  (:ref:`mcp-server-data-source`).
 - **Secret** ``swxsoc/prod/padre/mcp/service``: generated values for the
   ``token_manager`` database password and the session signing key.
 - **Secret** ``swxsoc/prod/padre/mcp/oauth``: created empty. Holds the OAuth
@@ -148,9 +151,11 @@ Who can reach what
   else, and nothing inside the VPC can connect to the function.
 - **The function to the database.** From the Lambda subnets to the
   time-series instance on 5432, admitted by security group. The function
-  holds two database roles: ``mcp_readonly`` for the time-series database and
+  holds two database roles: ``mcp_readonly`` for the database it reads and
   ``token_manager`` for the token database. ``mcp_readonly`` cannot connect to
-  the token database.
+  the token database. With ``mcp_server_data_source = "dev-metatracker"`` the
+  function also connects to the development MetaTracker instance on 5432,
+  admitted the same way, and reads nothing on the time-series instance.
 - **The function to GitHub.** Sign-in calls ``github.com`` and
   ``api.github.com`` on 443 through the account's NAT gateway. Nothing else
   leaves the VPC.
@@ -976,6 +981,132 @@ its owner, from an address in the operator prefix list:
    SQL
 
 Success: two ``DELETE <n>`` lines. The user's next request gets a 401.
+
+.. _mcp-server-data-source:
+
+Changing the database the server reads
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+``mcp_server_data_source`` in the mission's ``.tfvars`` file names the one
+database the server's tools read. The server takes a single database host, so
+this is a choice between sources and not a way to add one. The token store
+stays on the time-series instance whichever is chosen.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 75
+
+   * - Value
+     - What the tools read
+   * - ``timeseries``
+     - The mission's time-series database, as ``mcp_readonly``
+       (:ref:`timeseries-database`). This is the default.
+   * - ``dev-metatracker``
+     - The MetaTracker database of the mission's development workspace,
+       ``dev_padre_db`` for PADRE, as a role of the same name that exists in
+       that database only. It is development data: what the development
+       pipeline has processed, not the mission's production record.
+
+``dev-metatracker`` spans two workspaces, because the server exists in
+production only:
+
+- ``dev-padre`` gains the secret ``swxsoc/dev/padre/processing/mcp-readonly``,
+  which holds the role's generated password and the database's address, and
+  a rule in the MetaTracker database's security group that admits the server
+  function's security group. That group belongs to ``prod-padre``, so
+  ``dev-padre`` finds it by its tags: ``Service = mcp``, the mission, and
+  ``Environment = Production``.
+- ``prod-padre`` reads that secret while planning and sets the function's
+  ``DB_HOST``, ``DB_PORT``, ``DB_USER``, ``DB_PASSWORD``, ``VALID_DATABASES``
+  and ``DEFAULT_DATABASE`` from it. Nothing else in ``prod-padre`` changes.
+
+The production MetaTracker database is not involved and still admits no MCP
+server.
+
+To switch to ``dev-metatracker``, in this order:
+
+1. Set ``mcp_server_data_source = "dev-metatracker"`` in ``padre.tfvars`` and
+   merge to ``main``. Merging applies nothing: the architecture build runs on
+   pull requests only, to validate them.
+
+2. Apply ``dev-padre`` from ``main``, giving each function the image tag it
+   runs now:
+
+   .. code-block:: bash
+
+      git checkout main && git pull
+      cd pipeline-infrastructure-terraform
+      terraform init -reconfigure -input=false
+      terraform workspace select dev-padre
+
+      deployed_tag() {
+        aws lambda get-function --function-name "$1" \
+          --query Code.ImageUri --output text | sed 's/.*://'
+      }
+      terraform plan -input=false -var-file=padre.tfvars \
+        -var pf_image_tag="$(deployed_tag dev-padre_sdc_aws_processing_lambda_function)" \
+        -var sf_image_tag="$(deployed_tag dev-padre_sdc_aws_sorting_lambda_function)" \
+        -var af_image_tag="$(deployed_tag dev-padre_sdc_aws_artifacts_lambda_function)" \
+        -var cf_image_tag="$(deployed_tag dev-padre_sdc_aws_concating_lambda_function)" \
+        -out=/tmp/dev-padre-mcp.tfplan
+      terraform apply /tmp/dev-padre-mcp.tfplan
+
+   For this change the plan adds three resources, the password, the secret
+   and its value, and changes one in place: the MetaTracker database's
+   security group, which gains the rule ``MCP server function`` and keeps
+   the rules it has. Anything else in the plan was pending in that workspace
+   before and has nothing to do with this.
+
+   Success: ``Apply complete!``, and the rule names the function's security
+   group. If the plan shows no new rule, ``prod-padre`` has no MCP server
+   security group yet.
+
+3. Create the role. This needs ``psql`` and an address in the operator prefix
+   list, as in step 0:
+
+   .. code-block:: bash
+
+      scripts/create_metatracker_readonly_role.sh padre
+
+   Success: ``Role mcp_readonly is ready on dev_padre_db at <host>.`` The
+   role gets ``SELECT`` on every table in the ``public`` schema, now and
+   later, read-only transactions, a 15 second statement timeout and at most
+   5 connections, like the time-series role.
+
+4. Apply the function in ``prod-padre`` from ``main``, with the plan from
+   step 7 and the tag that is deployed now as ``mcp_image_tag``. For this
+   change the plan changes the function in place and nothing else. A release
+   of the server does the same thing, because it plans the function from
+   ``main``.
+
+5. Run the query of step 8, item 4.
+
+   Success: a result that names ``mcp_readonly`` and ``dev_padre_db``.
+
+Things to know:
+
+- **The order matters.** Without the secret from 2, the plan in 4 fails
+  because the secret cannot be found, and so does every release of the
+  server, which deploys nothing. If 4 runs before 3, the function is pointed
+  at a role that does not exist yet and every query fails to sign in until 3
+  is run.
+- **A replaced security group needs a development apply.** If ``prod-padre``
+  ever replaces the function's security group, ``dev-padre`` still admits
+  the old one until it is applied again. Until then every query waits 10
+  seconds and fails to connect.
+- **Rotating the password takes three steps.** Apply ``dev-padre`` with
+  ``-replace='random_password.metatracker_readonly[0]'``, run the script
+  again, then apply the function in ``prod-padre`` again: the function
+  carries the password in its environment. Between the second and third
+  step queries are refused.
+- **Going back.** Set the variable to ``timeseries``, or remove it, and
+  merge. Apply the function in ``prod-padre`` first, so it reads the
+  time-series database again, and ``dev-padre`` second, which removes the
+  secret and the rule. The role stays in the database. Remove it as the
+  database owner with ``DROP OWNED BY mcp_readonly; DROP ROLE
+  mcp_readonly;``. The secret keeps its name for 30 days after it is
+  removed, so switching to ``dev-metatracker`` again within that time needs
+  ``aws secretsmanager restore-secret`` on it before ``dev-padre`` is
+  applied.
 
 Adding a tool
 ~~~~~~~~~~~~~
