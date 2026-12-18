@@ -196,6 +196,19 @@ resource "aws_security_group" "rds_sg" {
     }
   }
 
+  # The mission's MCP server function, when the server reads this workspace's
+  # MetaTracker database (metatracker_readonly.tf). Development only.
+  dynamic "ingress" {
+    for_each = local.metatracker_mcp_security_group_ids
+    content {
+      description     = "MCP server function"
+      from_port       = 5432
+      to_port         = 5432
+      protocol        = "tcp"
+      security_groups = [ingress.value]
+    }
+  }
+
   egress {
     from_port   = 0
     to_port     = 0

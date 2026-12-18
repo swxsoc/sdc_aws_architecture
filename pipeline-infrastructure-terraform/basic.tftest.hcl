@@ -1373,6 +1373,149 @@ run "plan_dev_ignores_mcp_server" {
     )
     error_message = "A development workspace must not create the MCP server function or route anything to it, even with the flags on."
   }
+  assert {
+    condition = (
+      length(resource.random_password.metatracker_readonly) == 0 &&
+      length(resource.aws_secretsmanager_secret.metatracker_readonly) == 0 &&
+      length(data.aws_security_groups.mcp_server_function) == 0 &&
+      length([
+        for rule in resource.aws_security_group.rds_sg.ingress : rule
+        if rule.description == "MCP server function"
+      ]) == 0
+    )
+    error_message = "With the default data source a development workspace should store no read-only credentials for the MCP server and admit nothing extra to its MetaTracker database."
+  }
+}
+
+# With mcp_server_data_source = "dev-metatracker" the development workspace
+# holds the development half: the read-only role's secret, and a rule that
+# admits the production function's security group, which it finds by its
+# tags. It still creates no MCP server of its own.
+run "plan_dev_metatracker_readonly_for_mcp_server" {
+  command = plan
+
+  variables {
+    deployment_region                    = "us-east-1"
+    mission_name                         = "swxsoc_pipeline"
+    instrument_names                     = ["reach"]
+    include_craft_instrument             = false
+    valid_data_levels                    = ["raw", "l0", "l1"]
+    timestream_database_name             = "swxsoc_pipeline_sdc_aws_logs"
+    timestream_s3_logs_table_name        = "swxsoc_pipeline_sdc_aws_s3_bucket_log_table"
+    incoming_bucket_name                 = "swxsoc-pipeline-incoming"
+    s3_server_access_logs_bucket_name    = "swxsoc-pipeline-s3-server-access-logs"
+    sorting_function_private_ecr_name    = "swxsoc_pipeline_sdc_aws_sorting_lambda"
+    artifacts_function_private_ecr_name  = "swxsoc_pipeline_sdc_aws_artifacts_lambda"
+    processing_function_private_ecr_name = "swxsoc_pipeline_sdc_aws_processing_lambda"
+    concating_function_private_ecr_name  = "swxsoc_pipeline_sdc_aws_concating_lambda"
+    docker_base_public_ecr_name          = "swxsoc-pipeline-docker-lambda-base"
+    needs_concating                      = true
+    enable_grafana_secret                = false
+    comms_platform                       = "mattermost"
+    enable_mattermost                    = true
+    enable_processing_lambda             = false
+    enable_sorting_lambda                = true
+    enable_artifacts_lambda              = false
+    enable_concating_lambda              = false
+    adopt_existing_lambda_log_groups     = false
+    sf_image_tag                         = "test-immutable-sha"
+    rds_operator_prefix_list_name        = "swxsoc-rds-operator-access"
+    enable_timeseries_database           = true
+    enable_mcp_server                    = true
+    enable_mcp_lambda                    = true
+    mcp_server_oauth_allowed_groups      = ["example-org"]
+    mcp_server_data_source               = "dev-metatracker"
+    mcp_server_hostname                  = "mcp.example.test"
+    mcp_server_certificate_arn           = "arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-000000000000"
+  }
+
+  override_data {
+    target = data.aws_vpc.default
+    values = {
+      id = "vpc-123456"
+    }
+  }
+
+  override_data {
+    target = data.aws_caller_identity.current
+    values = {
+      account_id = "123456789012"
+    }
+  }
+
+  override_data {
+    target = data.aws_secretsmanager_secret.mattermost[0]
+    values = {
+      arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:swxsoc/dev/swxsoc-pipeline/communications/mattermost"
+      id  = "swxsoc/dev/swxsoc-pipeline/communications/mattermost"
+      tags = {
+        Environment = "Development"
+        ManagedBy   = "external"
+        Mission     = "swxsoc_pipeline"
+        Service     = "communications"
+      }
+    }
+  }
+
+  override_data {
+    target          = data.aws_secretsmanager_secret_version.mattermost[0]
+    override_during = plan
+    values = {
+      secret_string = "{\"channel_id\":\"channel-123\",\"token\":\"token-123\"}"
+    }
+  }
+
+  override_data {
+    target = data.aws_ec2_managed_prefix_list.rds_operators[0]
+    values = {
+      id   = "pl-0123456789abcdef0"
+      name = "swxsoc-rds-operator-access"
+    }
+  }
+
+  override_data {
+    target = data.aws_security_groups.mcp_server_function[0]
+    values = {
+      ids = ["sg-0123456789abcdef0"]
+    }
+  }
+
+  assert {
+    condition = (
+      length(resource.random_password.metatracker_readonly) == 1 &&
+      resource.random_password.metatracker_readonly[0].length == 48 &&
+      resource.aws_secretsmanager_secret.metatracker_readonly[0].name == "swxsoc/dev/swxsoc-pipeline/processing/mcp-readonly" &&
+      resource.aws_secretsmanager_secret.metatracker_readonly[0].recovery_window_in_days == 30 &&
+      resource.aws_secretsmanager_secret.metatracker_readonly[0].tags["Service"] == "mcp" &&
+      length(resource.aws_secretsmanager_secret_version.metatracker_readonly) == 1
+    )
+    error_message = "The development workspace should generate the read-only role's password and store its credentials under the development secret path."
+  }
+
+  assert {
+    condition = (
+      length([
+        for rule in resource.aws_security_group.rds_sg.ingress : rule
+        if rule.description == "MCP server function" && rule.from_port == 5432 && rule.to_port == 5432 && contains(rule.security_groups, "sg-0123456789abcdef0")
+      ]) == 1 &&
+      length([
+        for rule in resource.aws_security_group.rds_sg.ingress : rule
+        if rule.description == "MCP server function"
+      ]) == 1
+    )
+    error_message = "The development MetaTracker database should admit exactly the MCP server function's security group, on 5432."
+  }
+
+  assert {
+    condition = (
+      length(resource.aws_lambda_function.mcp_server) == 0 &&
+      length(resource.aws_security_group.mcp_server) == 0 &&
+      length(resource.aws_apigatewayv2_api.mcp_server) == 0 &&
+      length(data.aws_secretsmanager_secret_version.mcp_server_dev_metatracker) == 0 &&
+      output.mcp_server_url == null
+    )
+    error_message = "The development workspace should still create no MCP server and read no secret for one."
+  }
 }
 
 # Pipeline health defaults: every workspace gets the alert topic, the
