@@ -30,7 +30,10 @@ locals {
 
   # The server function's security group belongs to the production workspace,
   # so this workspace finds it by its tags. Until production has created it
-  # there is none and no rule is added; the next apply here picks it up.
+  # there is none and no rule is added; the next apply here picks it up. AWS
+  # will not delete that group while the rule made from this names it, so the
+  # rule has to go, with an apply here, before production can remove the
+  # group (docs/user-guide/mcp-server.rst).
   metatracker_mcp_security_group_ids = local.create_metatracker_readonly ? toset(data.aws_security_groups.mcp_server_function[0].ids) : toset([])
 }
 

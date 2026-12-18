@@ -1060,11 +1060,12 @@ To switch to ``dev-metatracker``, in this order:
    group. If the plan shows no new rule, ``prod-padre`` has no MCP server
    security group yet.
 
-3. Create the role. This needs ``psql`` and an address in the operator prefix
-   list, as in step 0:
+3. Create the role, from the repository root. This needs ``psql`` and an
+   address in the operator prefix list, as in step 0:
 
    .. code-block:: bash
 
+      cd ..
       scripts/create_metatracker_readonly_role.sh padre
 
    Success: ``Role mcp_readonly is ready on dev_padre_db at <host>.`` The
@@ -1089,10 +1090,27 @@ Things to know:
   server, which deploys nothing. If 4 runs before 3, the function is pointed
   at a role that does not exist yet and every query fails to sign in until 3
   is run.
-- **A replaced security group needs a development apply.** If ``prod-padre``
-  ever replaces the function's security group, ``dev-padre`` still admits
-  the old one until it is applied again. Until then every query waits 10
-  seconds and fails to connect.
+- **The function's security group cannot be deleted while the development
+  rule names it.** AWS refuses to delete a security group that a rule in
+  another group refers to, so an apply of ``prod-padre`` that removes or
+  replaces the function's security group fails on that deletion with
+  ``DependencyViolation``, after some minutes of retries. To remove the
+  group, as when tearing the server down, apply ``dev-padre`` with the same
+  change first; that removes the rule. To replace it, apply ``prod-padre``,
+  which creates the new group, moves the function to it and then fails to
+  delete the old one; from then on queries fail to connect. Apply
+  ``dev-padre``, which finds both groups by their tags and admits both, so
+  queries work again. Then revoke the old group's rule by hand and apply
+  ``prod-padre`` again at once, which deletes the old group:
+
+  .. code-block:: bash
+
+     aws ec2 revoke-security-group-ingress \
+       --group-id <the MetaTracker database's group> \
+       --protocol tcp --port 5432 --source-group <the old group>
+
+  A later apply of ``dev-padre`` finds only the new group. The secret and
+  the role are not affected by any of this.
 - **Rotating the password takes three steps.** Apply ``dev-padre`` with
   ``-replace='random_password.metatracker_readonly[0]'``, run the script
   again, then apply the function in ``prod-padre`` again: the function
@@ -1103,10 +1121,18 @@ Things to know:
   time-series database again, and ``dev-padre`` second, which removes the
   secret and the rule. The role stays in the database. Remove it as the
   database owner with ``DROP OWNED BY mcp_readonly; DROP ROLE
-  mcp_readonly;``. The secret keeps its name for 30 days after it is
-  removed, so switching to ``dev-metatracker`` again within that time needs
-  ``aws secretsmanager restore-secret`` on it before ``dev-padre`` is
-  applied.
+  mcp_readonly;``. Secrets Manager keeps the removed secret for a 30 day
+  recovery window, and its name cannot be used again during it, so applying
+  ``dev-padre`` with ``dev-metatracker`` again inside that window fails.
+  Delete the secret for good first; nothing in it is worth restoring,
+  because the password is generated anew:
+
+  .. code-block:: bash
+
+     aws secretsmanager delete-secret --force-delete-without-recovery \
+       --secret-id swxsoc/dev/padre/processing/mcp-readonly
+
+  Then apply ``dev-padre`` and run the script again.
 
 Adding a tool
 ~~~~~~~~~~~~~
@@ -1177,7 +1203,10 @@ refuses ``enable_mcp_server = false`` while ``enable_mcp_lambda`` is true.
    API, its access log, the custom domain and its record if there were any,
    the repository, the security group with the database's rule for it, and
    the two secrets. Removing the security group can take some tens of
-   minutes while Lambda releases the function's network interfaces.
+   minutes while Lambda releases the function's network interfaces. If the
+   server reads a development MetaTracker database, apply ``dev-padre`` with
+   the same change first: the group cannot be deleted while that database's
+   rule names it (:ref:`mcp-server-data-source`).
 4. The two secrets are not gone at once: Secrets Manager keeps them for a
    30 day recovery window, and their names cannot be used again during it.
    To turn the server back on inside that window, first restore both with
