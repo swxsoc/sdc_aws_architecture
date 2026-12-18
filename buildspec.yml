@@ -9,6 +9,9 @@ env:
   shell: bash
   variables:
     TERRAFORM_VERSION: 1.14.4
+    # SHA-256 of terraform_${TERRAFORM_VERSION}_linux_amd64.zip from the release's
+    # SHA256SUMS file. Update it together with TERRAFORM_VERSION.
+    TERRAFORM_SHA256: 4a24b18865d9419ba7882567cb7429dd1525b3e2029a9e38f612d476ba8c3dea
 
 phases:
   install:
@@ -97,6 +100,7 @@ phases:
       - python -m pip install --upgrade pip
       - python -m pip install --no-cache-dir -r requirements.txt
       - curl -fsSL -o /tmp/terraform.zip "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
+      - echo "${TERRAFORM_SHA256}  /tmp/terraform.zip" | sha256sum -c -
       - unzip -oq /tmp/terraform.zip -d /tmp
       - install -m 0755 /tmp/terraform /usr/local/bin/terraform
       - terraform version
@@ -111,7 +115,7 @@ phases:
     commands:
       - cd "${CODEBUILD_SRC_DIR:-.}"
       - cd pipeline-infrastructure-terraform
-      - terraform init -reconfigure -input=false
+      - terraform init -reconfigure -input=false -lockfile=readonly
       - |
         set -euo pipefail
 
@@ -244,7 +248,7 @@ phases:
 
         if [ "${TRIGGERED_PIPELINE}" = "EXECUTOR" ] || [ "${TRIGGERED_PIPELINE}" = "ALERT" ]; then
           cd ../base-infrastructure-terraform
-          terraform init -reconfigure -input=false
+          terraform init -reconfigure -input=false -lockfile=readonly
           terraform workspace select default
           if [ "${TRIGGERED_PIPELINE}" = "EXECUTOR" ]; then
             BASE_TARGET='aws_lambda_function.aws_sdc_executor_lambda_function'
