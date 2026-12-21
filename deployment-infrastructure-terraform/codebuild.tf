@@ -406,10 +406,10 @@ locals {
       ]
     }
     trigger_rebuild_swxsoc_reach = {
-      mission = "swxsoc"
+      mission        = "swxsoc"
       repository_url = "https://github.com/swxsoc/swxsoc_reach"
       connection_arn = var.shared_codeconnection_arn
-      targets = ["build_swxsoc_pipeline_sdc_aws_base_docker_image"]
+      targets        = ["build_swxsoc_pipeline_sdc_aws_base_docker_image"]
     }
   }
 
