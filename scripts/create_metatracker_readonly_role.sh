@@ -84,13 +84,23 @@ REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 ALTER ROLE :"role" SET default_transaction_read_only = on;
 ALTER ROLE :"role" SET statement_timeout = '15s';
 
--- Stop here, before reporting success, if the role could still write.
+-- Stop here, before reporting success, if the role could still write. Views
+-- and foreign tables count, because a write through one changes real rows.
+-- So do rights on single columns, and on sequences, whose values the tables'
+-- keys come from. The CASE keeps each function to the kind it accepts.
 SELECT has_schema_privilege(:'role', 'public', 'CREATE')
        OR has_database_privilege(:'role', :'dbname', 'CREATE')
        OR EXISTS (
          SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-         WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
-           AND has_table_privilege(:'role', c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE')
+         WHERE n.nspname = 'public'
+           AND CASE
+                 WHEN c.relkind IN ('r', 'p', 'v', 'f') THEN
+                   has_table_privilege(:'role', c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE')
+                   OR has_any_column_privilege(:'role', c.oid, 'INSERT, UPDATE')
+                 WHEN c.relkind = 'S' THEN
+                   has_sequence_privilege(:'role', c.oid, 'USAGE, UPDATE')
+                 ELSE false
+               END
        ) AS can_write \gset
 \if :can_write
   DO $$ BEGIN RAISE EXCEPTION 'the read-only role can still create or change objects in this database'; END $$;
