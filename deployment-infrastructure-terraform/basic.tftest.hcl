@@ -190,6 +190,11 @@ run "plan_deployment_projects" {
       resource.aws_codebuild_project.pipeline["build_padre_sdc_aws_base_docker_image"].source[0].auth[0].resource == var.padre_codeconnection_arn &&
       resource.aws_codebuild_project.pipeline["build_gdctb_sdc_aws_pipeline_architecture"].source[0].auth[0].resource == var.shared_codeconnection_arn &&
       length(resource.aws_codebuild_project.pipeline["build_impax_sdc_aws_base_docker_image"].source[0].auth) == 0 &&
+      alltrue([
+        for name in ["trigger_rebuild_impax_craft", "trigger_rebuild_impax_iaxis", "trigger_rebuild_impax_ifire"] :
+        length(resource.aws_codebuild_project.support[name].source[0].auth) == 0
+      ]) &&
+      resource.aws_codebuild_project.support["trigger_rebuild_swxsoc_reach"].source[0].auth[0].resource == var.shared_codeconnection_arn &&
       resource.aws_codebuild_project.pipeline["build_gdctb_sdc_aws_base_docker_image"].source[0].auth[0].resource == local.gdctb_codeconnection_arn &&
       resource.aws_codebuild_project.support["trigger_rebuild_gdctb_craft"].source[0].auth[0].resource == local.gdctb_codeconnection_arn &&
       resource.aws_codebuild_project.support["trigger_rebuild_gdctb_cape_eea"].source[0].auth[0].resource == local.gdctb_codeconnection_arn &&

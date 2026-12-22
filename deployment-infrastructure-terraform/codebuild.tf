@@ -398,22 +398,25 @@ locals {
       connection_arn = var.hermes_codeconnection_arn
       targets        = ["build_hermes_sdc_aws_base_docker_image"]
     }
+    # The iMPAXSat organization has no CodeConnection, so the IMPAX triggers
+    # keep the account-level GitHub credential, like the IMPAX base image
+    # project. The shared SWxSOC connection cannot reach iMPAXSat repositories.
     trigger_rebuild_impax_iaxis = {
       mission        = "impax"
       repository_url = "https://github.com/IMPAXSat/impax_iaxis"
-      connection_arn = var.shared_codeconnection_arn
+      connection_arn = ""
       targets        = ["build_impax_sdc_aws_base_docker_image"]
     }
     trigger_rebuild_impax_ifire = {
       mission        = "impax"
       repository_url = "https://github.com/IMPAXSat/impax_ifire"
-      connection_arn = var.shared_codeconnection_arn
+      connection_arn = ""
       targets        = ["build_impax_sdc_aws_base_docker_image"]
     }
     trigger_rebuild_impax_craft = {
       mission        = "impax"
       repository_url = "https://github.com/IMPAXSat/impax_craft"
-      connection_arn = var.shared_codeconnection_arn
+      connection_arn = ""
       targets        = ["build_impax_sdc_aws_base_docker_image"]
     }
     trigger_rebuild_padre_craft = {
