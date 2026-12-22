@@ -36,8 +36,76 @@ run "plan_deployment_projects" {
   }
 
   assert {
-    condition     = length(resource.aws_codebuild_project.pipeline) == 35 && length(resource.aws_codebuild_project.support) == 13
-    error_message = "The complete live fleet, its base deployment project, the GDCTB mission, the demo mission, and the demo smoke test should produce 48 managed CodeBuild projects."
+    condition     = length(resource.aws_codebuild_project.pipeline) == 36 && length(resource.aws_codebuild_project.support) == 13
+    error_message = "The complete live fleet, its base deployment project, the GDCTB mission, the demo mission, the demo smoke test, and the PADRE MCP server should produce 49 managed CodeBuild projects."
+  }
+
+  assert {
+    condition = (
+      resource.aws_codebuild_project.pipeline["build_padre_sdc_aws_mcp_server"].source[0].location == "https://github.com/PADRESat/NASA-MCP-Server" &&
+      resource.aws_codebuild_project.pipeline["build_padre_sdc_aws_mcp_server"].source[0].auth[0].resource == var.padre_codeconnection_arn &&
+      resource.aws_codebuild_project.pipeline["build_padre_sdc_aws_mcp_server"].source[0].buildspec == "buildspec.yml" &&
+      resource.aws_codebuild_project.pipeline["build_padre_sdc_aws_mcp_server"].environment[0].privileged_mode &&
+      [for v in resource.aws_codebuild_project.pipeline["build_padre_sdc_aws_mcp_server"].environment[0].environment_variable : v.value if v.name == "MISSION_NAME"] == ["padre"] &&
+      [for v in resource.aws_codebuild_project.pipeline["build_padre_sdc_aws_mcp_server"].environment[0].environment_variable : v.value if v.name == "MCP_ENABLED_TOOLS"] == ["execute_sql,make_plot,mission_assistant"] &&
+      alltrue([
+        for name, project in resource.aws_codebuild_project.pipeline :
+        length(project.environment[0].environment_variable) == 1 if name != "build_padre_sdc_aws_mcp_server"
+      ]) &&
+      resource.aws_codebuild_project.pipeline["build_padre_sdc_aws_mcp_server"].tags["Mission"] == "padre" &&
+      resource.aws_codebuild_project.pipeline["build_padre_sdc_aws_mcp_server"].tags["Service"] == "mcp" &&
+      length([for name in keys(resource.aws_codebuild_project.pipeline) : name if endswith(name, "_sdc_aws_mcp_server")]) == 1
+    )
+    error_message = "Only PADRE gets an MCP server image project, a Docker-enabled build of its own repository on the PADRE connection, and only it carries the list of tools the image is built with."
+  }
+
+  assert {
+    condition = (
+      resource.aws_codebuild_project.pipeline["build_padre_sdc_aws_mcp_server"].source_version == "master" &&
+      length(resource.aws_codebuild_webhook.image["build_padre_sdc_aws_mcp_server"].filter_group) == 3 &&
+      sort(flatten([
+        for group in resource.aws_codebuild_webhook.image["build_padre_sdc_aws_mcp_server"].filter_group : [
+          for filter in group.filter : filter.pattern if contains(["HEAD_REF", "BASE_REF"], filter.type)
+        ]
+      ])) == tolist(["^refs/heads/master$", "^refs/heads/master$", "^refs/tags/.+"]) &&
+      alltrue([
+        for name, project in resource.aws_codebuild_project.pipeline :
+        project.source_version == "main" if name != "build_padre_sdc_aws_mcp_server"
+      ]) &&
+      sort(flatten([
+        for group in resource.aws_codebuild_webhook.image["build_padre_sdc_aws_sorting_lambda"].filter_group : [
+          for filter in group.filter : filter.pattern if contains(["HEAD_REF", "BASE_REF"], filter.type)
+        ]
+      ])) == tolist(["^refs/heads/main$", "^refs/heads/main$", "^refs/tags/.+"])
+    )
+    error_message = "The MCP server repository's default branch is master, so its project must build master, pull requests against master, and release tags, while every other project stays on main."
+  }
+
+  assert {
+    condition = (
+      resource.aws_iam_role.codebuild["swxsoc-codebuild-padre-mcp-server"].path == "/" &&
+      resource.aws_iam_role.codebuild["swxsoc-codebuild-padre-mcp-server"].tags["Mission"] == "padre" &&
+      resource.aws_iam_role.codebuild["swxsoc-codebuild-padre-mcp-server"].tags["Service"] == "mcp" &&
+      strcontains(resource.aws_iam_role_policy.codebuild["swxsoc-codebuild-padre-mcp-server"].policy, "ecr:*") &&
+      strcontains(resource.aws_iam_role_policy.codebuild["swxsoc-codebuild-padre-mcp-server"].policy, "codebuild:StartBuild") &&
+      strcontains(resource.aws_iam_role_policy.codebuild["swxsoc-codebuild-padre-mcp-server"].policy, "log-group:/aws/codebuild/build_padre_sdc_aws_mcp_server") &&
+      !strcontains(resource.aws_iam_role_policy.codebuild["swxsoc-codebuild-padre-mcp-server"].policy, "apigateway:") &&
+      resource.aws_cloudwatch_log_group.codebuild["build_padre_sdc_aws_mcp_server"].tags["Service"] == "mcp" &&
+      !contains(keys(local.adopted_pipeline_projects), "build_padre_sdc_aws_mcp_server") &&
+      !contains(local.existing_image_webhooks, "build_padre_sdc_aws_mcp_server") &&
+      !contains(local.existing_codebuild_log_groups, "build_padre_sdc_aws_mcp_server")
+    )
+    error_message = "The MCP server project is new: it must get a role and log group of its own and be created, not imported."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for role in ["codebuild-build_padre_sdc_aws_pipeline_architecture-service-role", "swxsoc-codebuild-swxsoc-base-architecture"] : [
+        for action in ["apigateway:*", "acm:DescribeCertificate", "acm:ListCertificates", "route53:ChangeResourceRecordSets", "route53:GetChange", "route53:GetHostedZone", "route53:ListResourceRecordSets"] :
+        strcontains(resource.aws_iam_role_policy.codebuild[role].policy, "\"${action}\"")
+      ]
+    ])) && !strcontains(resource.aws_iam_role_policy.codebuild["codebuild-build_padre_sdc_aws_pipeline_architecture-service-role"].policy, "route53:*") && !strcontains(resource.aws_iam_role_policy.codebuild["codebuild-build_padre_sdc_aws_pipeline_architecture-service-role"].policy, "acm:*")
+    error_message = "Architecture roles must be able to manage an HTTP API and its optional custom domain and alias record, without full Route 53 or ACM access."
   }
 
   assert {
@@ -132,7 +200,7 @@ run "plan_deployment_projects" {
 
   assert {
     condition = (
-      length(resource.aws_cloudwatch_log_group.codebuild) == 48 &&
+      length(resource.aws_cloudwatch_log_group.codebuild) == 49 &&
       resource.aws_cloudwatch_log_group.codebuild["trigger_rebuild_hermes_core"].retention_in_days == 90 &&
       resource.aws_cloudwatch_log_group.codebuild["trigger_rebuild_hermes_core"].tags["Mission"] == "hermes"
     )
@@ -165,7 +233,7 @@ run "plan_deployment_projects" {
       contains(keys(local.adopted_support_projects), "trigger_rebuild_padre_craft") &&
       contains(keys(local.adopted_pipeline_projects), "build_impax_sdc_aws_base_docker_image")
     )
-    error_message = "With adoption enabled, the imports must cover exactly the 33 live projects and skip every new GDCTB and demo project, the GDCTB triggers, the demo smoke test, and the base architecture project."
+    error_message = "With adoption enabled, the imports must cover exactly the 33 live projects and skip every new GDCTB and demo project, the GDCTB triggers, the demo smoke test, the PADRE MCP server project, and the base architecture project."
   }
 
   assert {
@@ -199,7 +267,7 @@ run "plan_deployment_projects" {
 
   assert {
     condition = (
-      length(resource.aws_iam_role.codebuild) == 38 &&
+      length(resource.aws_iam_role.codebuild) == 39 &&
       resource.aws_iam_role.codebuild["swxsoc-codebuild-demo-sorting-lambda"].path == "/" &&
       resource.aws_iam_role.codebuild["swxsoc-codebuild-demo-sorting-lambda"].tags["Mission"] == "demo" &&
       resource.aws_iam_role.codebuild["swxsoc-codebuild-demo-sorting-lambda"].tags["Service"] == "sorting" &&
@@ -212,7 +280,7 @@ run "plan_deployment_projects" {
       resource.aws_iam_role.codebuild["codebuild-trigger_rebuild-service-role"].tags["Service"] == "dependency-rebuild" &&
       resource.aws_iam_role_policy.codebuild["codebuild-trigger_rebuild-service-role"].name == "swxsoc-codebuild-managed"
     )
-    error_message = "The 25 live service roles must be adopted under their existing names and paths, with new roles for the base architecture project, each GDCTB and demo project, and the demo smoke test."
+    error_message = "The 25 live service roles must be adopted under their existing names and paths, with new roles for the base architecture project, each GDCTB and demo project, the demo smoke test, and the PADRE MCP server project."
   }
 
   assert {

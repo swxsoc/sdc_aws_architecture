@@ -75,9 +75,40 @@ rds_additional_security_group_ids = ["sg-002dbe7887ac759c5"] # Grafana EC2 webDM
 rds_operator_prefix_list_name     = "swxsoc-rds-operator-access"
 
 # A separate Postgres instance for PADRE's time-series data, so it stays out
-# of the MetaTracker database. Created in prod-padre only. The MCP server reads
-# it as mcp_readonly; see docs/user-guide/timeseries-database.rst.
+# of the MetaTracker database. Created in prod-padre only. The MCP server keeps
+# its tokens on it and reads it as mcp_readonly when mcp_server_data_source is
+# timeseries; see docs/user-guide/timeseries-database.rst.
 enable_timeseries_database = true
+
+# The PADRE MCP server: one Lambda function in prod-padre behind an API
+# Gateway HTTP API. It keeps its tokens in the padre_mcp database on the
+# time-series instance. See docs/user-guide/mcp-server.rst for the apply and
+# deploy order.
+enable_mcp_server               = true
+mcp_function_private_ecr_name   = "padre_sdc_aws_mcp_server"
+mcp_server_oauth_allowed_groups = ["PADRESat"] # GitHub organizations whose members may sign in
+
+# On since the first image reached the ECR repository, the OAuth secret was
+# filled and scripts/create_mcp_token_store.sh had run. A release build of the
+# server deploys from main and reads this flag there, so setting it back to
+# false stops deployments, and the next full apply of prod-padre then removes
+# the function. A hand apply of prod-padre must pass -var mcp_image_tag=<tag>.
+enable_mcp_lambda = true
+
+# What the server's tools read. The time-series database has no tables until
+# something loads it, so for now the server reads the development MetaTracker
+# database, dev_padre_db, as a read-only role: dev-padre stores that role's
+# credentials and admits the function, and prod-padre hands them to it. In
+# order: apply dev-padre, run scripts/create_metatracker_readonly_role.sh
+# padre, then apply the function in prod-padre. Set it back to "timeseries"
+# once that database is loaded.
+mcp_server_data_source = "dev-metatracker"
+
+# Optional custom domain. Empty serves the API's own execute-api address. The
+# likely name is mcp.padre.swsoc.smce.nasa.gov, which has not been confirmed;
+# set both once the name is agreed and its ACM certificate is issued.
+mcp_server_hostname        = ""
+mcp_server_certificate_arn = ""
 
 # Staged secret migration: keep the processing Lambda on the existing
 # value-bearing Grafana secret until swxsoc/<env>/padre/processing/grafana

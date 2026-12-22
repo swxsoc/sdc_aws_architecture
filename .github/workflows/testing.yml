@@ -11,13 +11,13 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
-    - uses: hashicorp/setup-terraform@v3
+    - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
       with:
         terraform_version: 1.14.4
     - name: Terraform validate (base)
       working-directory: base-infrastructure-terraform
       run: |
-        terraform init -backend=false -input=false
+        terraform init -backend=false -input=false -lockfile=readonly
         terraform validate
     - name: Terraform test (base)
       working-directory: base-infrastructure-terraform
@@ -30,7 +30,7 @@ jobs:
     - name: Terraform validate (pipeline)
       working-directory: pipeline-infrastructure-terraform
       run: |
-        terraform init -backend=false -input=false
+        terraform init -backend=false -input=false -lockfile=readonly
         terraform validate
     - name: Terraform test (pipeline)
       working-directory: pipeline-infrastructure-terraform
@@ -49,7 +49,7 @@ jobs:
     - name: Terraform validate (deployment)
       working-directory: deployment-infrastructure-terraform
       run: |
-        terraform init -backend=false -input=false
+        terraform init -backend=false -input=false -lockfile=readonly
         terraform validate
     - name: Terraform test (deployment)
       working-directory: deployment-infrastructure-terraform

@@ -28,6 +28,15 @@ locals {
     padre = {
       base_repository_url = "https://github.com/PADRESat/sdc_aws_base_docker_image.git"
       lambda_components   = toset(["processing", "sorting", "artifacts", "concating"])
+      # The mission's MCP server: its own fork of NASA-MCP-Server, or a
+      # repository compatible with it (the same buildspec.yml release flow
+      # and Lambda Web Adapter image). A mission without this entry gets no
+      # MCP image project. default_branch is the branch the repository
+      # builds from.
+      mcp_server = {
+        repository_url = "https://github.com/PADRESat/NASA-MCP-Server"
+        default_branch = "master"
+      }
     }
     swxsoc_pipeline = {
       base_repository_url = "https://github.com/swxsoc/swxsoc_pipeline_sdc_aws_base_docker_image"
@@ -76,6 +85,31 @@ locals {
       project_suffix = "concating_lambda"
       repository_url = "https://github.com/swxsoc/sdc_aws_concating_lambda"
     }
+  }
+
+  # The MCP server image projects. Unlike the Lambda components above, which
+  # every mission builds from one shared repository, each mission builds its
+  # MCP server from a repository of its own, named in its local.missions
+  # entry.
+  mission_mcp_projects = {
+    for mission_name, mission in local.missions :
+    "build_${mission_name}_sdc_aws_mcp_server" => {
+      name           = "build_${mission_name}_sdc_aws_mcp_server"
+      mission        = mission_name
+      service        = "mcp"
+      kind           = "image"
+      repository_url = mission.mcp_server.repository_url
+      connection_arn = lookup(local.github_org_connections, split("/", mission.mcp_server.repository_url)[3], "")
+    }
+    if can(mission.mcp_server)
+  }
+
+  # Every source repository builds from main except an MCP server repository
+  # whose mission names another branch.
+  project_default_branches = {
+    for mission_name, mission in local.missions :
+    "build_${mission_name}_sdc_aws_mcp_server" => mission.mcp_server.default_branch
+    if can(mission.mcp_server)
   }
 
   mission_lambda_projects = {
@@ -157,6 +191,7 @@ locals {
     local.mission_base_projects,
     local.mission_architecture_projects,
     local.mission_lambda_projects,
+    local.mission_mcp_projects,
     local.executor_project,
     local.alert_project,
     local.base_architecture_project,
@@ -223,7 +258,8 @@ locals {
 
   # GDCTB was the first mission created entirely by this root and demo is the
   # second, so every one of their projects gets a role of its own, named like
-  # the base architecture role.
+  # the base architecture role. So does a project added to a live mission
+  # after its adoption, such as the PADRE MCP server.
   new_service_roles = {
     build_demo_sdc_aws_artifact_lambda        = "swxsoc-codebuild-demo-artifact-lambda"
     build_demo_sdc_aws_base_docker_image      = "swxsoc-codebuild-demo-base-docker-image"
@@ -237,6 +273,7 @@ locals {
     build_gdctb_sdc_aws_pipeline_architecture = "swxsoc-codebuild-gdctb-pipeline-architecture"
     build_gdctb_sdc_aws_processing_lambda     = "swxsoc-codebuild-gdctb-processing-lambda"
     build_gdctb_sdc_aws_sorting_lambda        = "swxsoc-codebuild-gdctb-sorting-lambda"
+    build_padre_sdc_aws_mcp_server            = "swxsoc-codebuild-padre-mcp-server"
     build_swxsoc_sdc_aws_base_architecture    = "swxsoc-codebuild-swxsoc-base-architecture"
   }
 
@@ -286,6 +323,7 @@ locals {
     "build_gdctb_sdc_aws_pipeline_architecture",
     "build_gdctb_sdc_aws_processing_lambda",
     "build_gdctb_sdc_aws_sorting_lambda",
+    "build_padre_sdc_aws_mcp_server",
     "build_swxsoc_sdc_aws_base_architecture",
     "demo-smoke-test",
     "trigger_rebuild_gdctb_cape_eea",
@@ -658,6 +696,12 @@ resource "aws_iam_role_policy" "codebuild" {
           Sid    = "TerraformManagedServices"
           Effect = "Allow"
           Action = [
+            # apigateway covers the MCP server's HTTP API (apigatewayv2). The
+            # acm and route53 actions are the ones its optional custom domain
+            # and alias record need; certificates and zones are not managed.
+            "acm:DescribeCertificate",
+            "acm:ListCertificates",
+            "apigateway:*",
             "application-autoscaling:*",
             "cloudwatch:*",
             "ec2:*",
@@ -669,6 +713,10 @@ resource "aws_iam_role_policy" "codebuild" {
             "lambda:*",
             "logs:*",
             "rds:*",
+            "route53:ChangeResourceRecordSets",
+            "route53:GetChange",
+            "route53:GetHostedZone",
+            "route53:ListResourceRecordSets",
             "s3:*",
             "secretsmanager:*",
             "sns:*",
@@ -773,7 +821,7 @@ resource "aws_codebuild_project" "pipeline" {
   service_role           = aws_iam_role.codebuild[local.project_role_name[each.key]].arn
   build_timeout          = local.pipeline_build_timeout_minutes
   queued_timeout         = 480
-  source_version         = "main"
+  source_version         = lookup(local.project_default_branches, each.key, "main")
   concurrent_build_limit = 1
 
   artifacts {
@@ -795,6 +843,18 @@ resource "aws_codebuild_project" "pipeline" {
       name  = "MISSION_NAME"
       type  = "PLAINTEXT"
       value = each.value.mission
+    }
+
+    # The tools whose dependencies the MCP server image is built with. It is
+    # set here, not in the console, because this block is managed: a variable
+    # added by hand is removed by the next apply.
+    dynamic "environment_variable" {
+      for_each = each.value.service == "mcp" ? { MCP_ENABLED_TOOLS = join(",", var.mcp_image_enabled_tools) } : {}
+      content {
+        name  = environment_variable.key
+        type  = "PLAINTEXT"
+        value = environment_variable.value
+      }
     }
   }
 
@@ -832,8 +892,10 @@ resource "aws_codebuild_project" "pipeline" {
   }
 }
 
-# Image repositories build on main and release tags. Pull requests also run the
-# guarded buildspec for a CodeBuild status, but the buildspec refuses deployment.
+# Image repositories build on their default branch (main, unless
+# local.project_default_branches says otherwise) and on release tags. Pull
+# requests also run the guarded buildspec for a CodeBuild status, but the
+# buildspec refuses deployment.
 # A development-only mission's projects skip the release-tag filter: a tag
 # would build for PRODUCTION, and the mission has no production repositories.
 resource "aws_codebuild_webhook" "image" {
@@ -849,7 +911,7 @@ resource "aws_codebuild_webhook" "image" {
     }
     filter {
       type    = "HEAD_REF"
-      pattern = "^refs/heads/main$"
+      pattern = "^refs/heads/${lookup(local.project_default_branches, each.key, "main")}$"
     }
   }
 
@@ -874,7 +936,7 @@ resource "aws_codebuild_webhook" "image" {
     }
     filter {
       type    = "BASE_REF"
-      pattern = "^refs/heads/main$"
+      pattern = "^refs/heads/${lookup(local.project_default_branches, each.key, "main")}$"
     }
   }
 }

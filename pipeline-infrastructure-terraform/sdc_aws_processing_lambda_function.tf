@@ -196,6 +196,19 @@ resource "aws_security_group" "rds_sg" {
     }
   }
 
+  # The mission's MCP server function, when the server reads this workspace's
+  # MetaTracker database (metatracker_readonly.tf). Development only.
+  dynamic "ingress" {
+    for_each = local.metatracker_mcp_security_group_ids
+    content {
+      description     = "MCP server function"
+      from_port       = 5432
+      to_port         = 5432
+      protocol        = "tcp"
+      security_groups = [ingress.value]
+    }
+  }
+
   egress {
     from_port   = 0
     to_port     = 0
@@ -280,12 +293,15 @@ resource "aws_s3_bucket_notification" "pf_bucket_notification" {
 
   bucket = aws_s3_bucket.sdc_buckets[local.instrument_bucket_names[count.index]].id
 
+  # The trailing slash keeps one level from being a prefix of another (l1 and
+  # l1c): S3 rejects overlapping prefixes for the same event type. Objects are
+  # stored under <level>/, the same prefix the reconciliation Lambda checks.
   dynamic "topic" {
     for_each = local.data_levels
     content {
       topic_arn     = aws_sns_topic.sns_topics[local.instrument_bucket_names[count.index]].arn
       events        = ["s3:ObjectCreated:*"]
-      filter_prefix = local.data_levels[topic.key]
+      filter_prefix = "${topic.value}/"
     }
   }
 

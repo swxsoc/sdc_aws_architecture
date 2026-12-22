@@ -148,3 +148,4 @@ Where to go from here:
    aws-tag-overview
    pipeline-health
    pipeline-status
+   mcp-server
