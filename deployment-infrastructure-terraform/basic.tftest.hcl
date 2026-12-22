@@ -36,8 +36,8 @@ run "plan_deployment_projects" {
   }
 
   assert {
-    condition     = length(resource.aws_codebuild_project.pipeline) == 36 && length(resource.aws_codebuild_project.support) == 13
-    error_message = "The complete live fleet, its base deployment project, the GDCTB mission, the demo mission, the demo smoke test, and the PADRE MCP server should produce 49 managed CodeBuild projects."
+    condition     = length(resource.aws_codebuild_project.pipeline) == 36 && length(resource.aws_codebuild_project.support) == 17
+    error_message = "The complete live fleet, its base deployment project, the GDCTB mission, the demo mission, the demo smoke test, the PADRE MCP server, and the IMPAX and REACH triggers should produce 53 managed CodeBuild projects."
   }
 
   assert {
@@ -200,7 +200,7 @@ run "plan_deployment_projects" {
 
   assert {
     condition = (
-      length(resource.aws_cloudwatch_log_group.codebuild) == 49 &&
+      length(resource.aws_cloudwatch_log_group.codebuild) == 53 &&
       resource.aws_cloudwatch_log_group.codebuild["trigger_rebuild_hermes_core"].retention_in_days == 90 &&
       resource.aws_cloudwatch_log_group.codebuild["trigger_rebuild_hermes_core"].tags["Mission"] == "hermes"
     )
@@ -229,11 +229,15 @@ run "plan_deployment_projects" {
       !contains(keys(local.adopted_pipeline_projects), "build_swxsoc_sdc_aws_base_architecture") &&
       !contains(keys(local.adopted_support_projects), "trigger_rebuild_gdctb_cape_eea") &&
       !contains(keys(local.adopted_support_projects), "trigger_rebuild_gdctb_craft") &&
+      !contains(keys(local.adopted_support_projects), "trigger_rebuild_impax_craft") &&
+      !contains(keys(local.adopted_support_projects), "trigger_rebuild_impax_iaxis") &&
+      !contains(keys(local.adopted_support_projects), "trigger_rebuild_impax_ifire") &&
+      !contains(keys(local.adopted_support_projects), "trigger_rebuild_swxsoc_reach") &&
       !contains(keys(local.adopted_support_projects), "demo-smoke-test") &&
       contains(keys(local.adopted_support_projects), "trigger_rebuild_padre_craft") &&
       contains(keys(local.adopted_pipeline_projects), "build_impax_sdc_aws_base_docker_image")
     )
-    error_message = "With adoption enabled, the imports must cover exactly the 33 live projects and skip every new GDCTB and demo project, the GDCTB triggers, the demo smoke test, the PADRE MCP server project, and the base architecture project."
+    error_message = "With adoption enabled, the imports must cover exactly the 33 live projects and skip every new GDCTB and demo project, the GDCTB, IMPAX, and REACH triggers, the demo smoke test, the PADRE MCP server project, and the base architecture project."
   }
 
   assert {
@@ -243,6 +247,20 @@ run "plan_deployment_projects" {
       !strcontains(resource.aws_codebuild_project.support["trigger_rebuild_gdctb_cape_eea"].source[0].buildspec, "build_padre_sdc_aws_base_docker_image")
     )
     error_message = "Each GDCTB instrument trigger must rebuild only the GDCTB base image."
+  }
+
+  assert {
+    condition = (
+      alltrue([
+        for name in ["trigger_rebuild_impax_craft", "trigger_rebuild_impax_iaxis", "trigger_rebuild_impax_ifire"] :
+        resource.aws_codebuild_project.support[name].tags["Mission"] == "impax" &&
+        strcontains(resource.aws_codebuild_project.support[name].source[0].buildspec, "start_target_build \"build_impax_sdc_aws_base_docker_image\"") &&
+        !strcontains(resource.aws_codebuild_project.support[name].source[0].buildspec, "build_padre_sdc_aws_base_docker_image")
+      ]) &&
+      strcontains(resource.aws_codebuild_project.support["trigger_rebuild_swxsoc_reach"].source[0].buildspec, "start_target_build \"build_swxsoc_pipeline_sdc_aws_base_docker_image\"") &&
+      !strcontains(resource.aws_codebuild_project.support["trigger_rebuild_swxsoc_reach"].source[0].buildspec, "build_impax_sdc_aws_base_docker_image")
+    )
+    error_message = "Each IMPAX instrument trigger must rebuild only the IMPAX base image, and the REACH trigger only the swxsoc_pipeline base image."
   }
 
   assert {
@@ -288,7 +306,7 @@ run "plan_deployment_projects" {
       for target in ["build_demo_sdc_aws_base_docker_image", "build_gdctb_sdc_aws_base_docker_image", "build_hermes_sdc_aws_base_docker_image", "build_impax_sdc_aws_base_docker_image", "build_padre_sdc_aws_base_docker_image", "build_swxsoc_pipeline_sdc_aws_base_docker_image"] :
       strcontains(resource.aws_iam_role_policy.codebuild["codebuild-trigger_rebuild-service-role"].policy, "project/${target}")
     ])
-    error_message = "The shared trigger role's managed policy must cover every base image the eleven triggers start."
+    error_message = "The shared trigger role's managed policy must cover every base image the fifteen triggers start."
   }
 
   assert {

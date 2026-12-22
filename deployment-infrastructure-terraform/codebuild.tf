@@ -328,6 +328,10 @@ locals {
     "demo-smoke-test",
     "trigger_rebuild_gdctb_cape_eea",
     "trigger_rebuild_gdctb_craft",
+    "trigger_rebuild_impax_craft",
+    "trigger_rebuild_impax_iaxis",
+    "trigger_rebuild_impax_ifire",
+    "trigger_rebuild_swxsoc_reach",
   ])
 
   existing_image_webhooks = toset([

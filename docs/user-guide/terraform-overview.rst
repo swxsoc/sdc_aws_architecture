@@ -108,8 +108,9 @@ The deployment root adopts all 33 existing CodeBuild projects through
 declarative ``import`` blocks and adds the dedicated
 ``build_swxsoc_sdc_aws_base_architecture`` project, the eight GDC
 Trailblazer (``gdctb``) projects, the five ``demo`` projects, the
-``demo-smoke-test`` project, and the PADRE MCP server image project
-(``build_padre_sdc_aws_mcp_server``), for 49 managed projects.
+``demo-smoke-test`` project, the PADRE MCP server image project
+(``build_padre_sdc_aws_mcp_server``), and the three IMPAX and one REACH
+dependency triggers, for 53 managed projects.
 It standardizes repository buildspecs, current managed images, Docker
 privileged mode for container builds, concurrency, GitHub status reporting,
 explicit 90-day log groups, and cost tags. The 25 existing service roles are
@@ -121,7 +122,7 @@ architecture project; the executor and alert images start the base
 architecture project. The MCP server repository's default branch is
 ``master``, and only its release tags push an image and start a deployment.
 
-The eleven ``trigger_rebuild_*`` dependency projects,
+The fifteen ``trigger_rebuild_*`` dependency projects,
 ``padre-reprocessing-requests``, and ``demo-smoke-test`` are managed as support
 projects with generated buildspecs and least-privilege roles. Dependency triggers rebuild their
 declared mission base images for ``DEVELOPMENT`` on ``main`` pushes and
