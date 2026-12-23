@@ -4,12 +4,13 @@ This Terraform root owns the shared image-build, architecture-deployment, and
 support CodeBuild fleet. It has a dedicated S3 backend key, uses native S3
 lockfiles, and does not share state with either mission infrastructure root.
 
-## Managed projects (49)
+## Managed projects (53)
 
 The live account had 33 CodeBuild projects; this root adopts every one of them
 and adds one new base architecture project, the eight GDC Trailblazer (gdctb)
-projects, the five demo mission projects, the demo smoke test, and the PADRE
-MCP server image project, for 49 managed projects.
+projects, the five demo mission projects, the demo smoke test, the PADRE
+MCP server image project, and the three IMPAX and one REACH dependency
+triggers, for 53 managed projects.
 
 | Group | Projects | Count |
 | --- | --- | --- |
@@ -20,12 +21,12 @@ MCP server image project, for 49 managed projects.
 | Executor image | `build_aws_sdc_executor_lambda_function` | 1 |
 | Alert image | `build_aws_sdc_alert_lambda_function` | 1 |
 | Base architecture (new) | `build_swxsoc_sdc_aws_base_architecture` | 1 |
-| Dependency rebuild triggers | `trigger_rebuild_gdctb_{cape_eea,craft}`, `trigger_rebuild_hermes_{core,eea,merit,nemisis,spani}`, `trigger_rebuild_padre_{craft,meddea,sharp}`, `trigger_rebuild_swxsoc` | 11 |
+| Dependency rebuild triggers | `trigger_rebuild_gdctb_{cape_eea,craft}`, `trigger_rebuild_hermes_{core,eea,merit,nemisis,spani}`, `trigger_rebuild_impax_{craft,iaxis,ifire}`, `trigger_rebuild_padre_{craft,meddea,sharp}`, `trigger_rebuild_swxsoc`, `trigger_rebuild_swxsoc_reach` | 15 |
 | Reprocessing | `padre-reprocessing-requests` | 1 |
 | Smoke test | `demo-smoke-test` | 1 |
 
 `aws_codebuild_project.pipeline` holds the 36 image and architecture projects
-and `aws_codebuild_project.support` holds the 13 support projects. Every
+and `aws_codebuild_project.support` holds the 17 support projects. Every
 project gets an explicit `/aws/codebuild/<project>` log group with 90-day
 retention and the uniform `Mission`, `Service`, `Environment=Shared`,
 `Purpose`, `Project`, and `ManagedBy=terraform` tags.
@@ -49,16 +50,17 @@ policy.
 
 `build_swxsoc_sdc_aws_base_architecture`, the six `build_gdctb_*` projects,
 the five `build_demo_*` projects, and `build_padre_sdc_aws_mcp_server` get new
-roles, because those projects are new. The two `trigger_rebuild_gdctb_*` triggers share the existing trigger role
-like every other trigger.
+roles, because those projects are new. The `trigger_rebuild_gdctb_*`,
+`trigger_rebuild_impax_*`, and `trigger_rebuild_swxsoc_reach` triggers are
+new as well, but share the existing trigger role like every other trigger.
 
 ### Base architecture handoff
 
 Every architecture project clones this repository from the swxsoc GitHub
 organization, so all of them use the shared SWxSOC connection even when the
 mission's image builds use a mission-specific connection. The iMPAX image
-builds keep the account-level OAuth credential because the iMPAXSat
-organization has no CodeConnection. The GDCTB base image build and triggers use
+builds and dependency triggers keep the account-level OAuth credential because
+the iMPAXSat organization has no CodeConnection. The GDCTB base image build and triggers use
 the GDC-Trailblazer connection, which is created in the console and looked up
 by name (`gdctb_codeconnection_name`, default `swxsoc-connection-gh-gdctb`)
 so its ARN is not stored in the repository.
@@ -74,7 +76,7 @@ their buildspec pull requests only after this project exists.
 
 ### Support projects
 
-The eleven `trigger_rebuild_*` projects watch a dependency repository and start
+The fifteen `trigger_rebuild_*` projects watch a dependency repository and start
 the declared mission base-image builds. Their generated buildspec
 (`buildspecs/dependency-trigger.yml.tftpl`) classifies the source and maps it
 to an environment:
@@ -88,7 +90,8 @@ to an environment:
 `trigger_rebuild_swxsoc` fans out to all six mission base images, the demo
 base image included, so every swxsoc package release is exercised by the demo
 pipeline alongside the live missions; each mission trigger only rebuilds its
-own base image. A target whose mission is in `local.development_only_missions`
+own base image, and `trigger_rebuild_swxsoc_reach` only the swxsoc_pipeline
+base image. A target whose mission is in `local.development_only_missions`
 (demo) is always started with `CDK_ENVIRONMENT=DEVELOPMENT`, release tag or
 not, because that mission has no production repositories. The role for each
 trigger is scoped to `codebuild:StartBuild` on exactly its declared targets.
@@ -149,14 +152,15 @@ while `adopt_existing_codebuild_projects=true` (the default):
    remaining groups are created: the iMPAX architecture project, the new base
    architecture project, the four `trigger_rebuild_hermes_*` projects that
    have never run, the eight GDCTB projects, the five demo projects, the demo
-   smoke test, and the PADRE MCP server image project.
+   smoke test, the PADRE MCP server image project, and the IMPAX and REACH
+   triggers.
 
 Imports also cover the 25 existing service roles. Creates in the same plan
 are the new base architecture project and its role, the eight GDCTB projects
 and their six roles, the five demo projects and their five roles, the demo
 smoke test and its role, the PADRE MCP server image project with its role and
-image webhook, the managed inline policy on every role, and the webhooks that
-do not exist yet. In-place updates switch
+image webhook, the IMPAX and REACH triggers, the managed inline policy on
+every role, and the webhooks that do not exist yet. In-place updates switch
 each project from its stale inline buildspec to `buildspec.yml` on `main`,
 enable Docker privileged mode for image builds, tag the roles, and apply tags
 and retention to projects and log groups. Projects keep the service role they

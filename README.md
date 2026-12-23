@@ -39,11 +39,12 @@ This repository contains Terraform configurations for managing AWS infrastructur
 - Uses a dedicated S3 state key and the default workspace
 - Declaratively imports all 33 live CodeBuild projects and adds one dedicated
   base-architecture project, the eight GDC Trailblazer (gdctb) projects, the
-  five demo mission projects, the demo smoke test, and the PADRE MCP server
-  image project, for 49 managed projects in total
+  five demo mission projects, the demo smoke test, the PADRE MCP server
+  image project, and the three IMPAX and one REACH dependency triggers, for
+  53 managed projects in total
 - Owns their predictable service roles, policies, webhooks, log groups, and tags
 - Generates a mission's standard projects from one entry in `local.missions`
-- Manages the eleven dependency rebuild triggers, the PADRE reprocessing job,
+- Manages the fifteen dependency rebuild triggers, the PADRE reprocessing job,
   and the demo smoke test as least-privilege support projects with generated
   buildspecs
 

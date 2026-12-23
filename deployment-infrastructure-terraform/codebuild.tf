@@ -246,10 +246,14 @@ locals {
     trigger_rebuild_hermes_merit                        = "codebuild-trigger_rebuild-service-role"
     trigger_rebuild_hermes_nemisis                      = "codebuild-trigger_rebuild-service-role"
     trigger_rebuild_hermes_spani                        = "codebuild-trigger_rebuild-service-role"
+    trigger_rebuild_impax_iaxis                         = "codebuild-trigger_rebuild-service-role"
+    trigger_rebuild_impax_ifire                         = "codebuild-trigger_rebuild-service-role"
+    trigger_rebuild_impax_craft                         = "codebuild-trigger_rebuild-service-role"
     trigger_rebuild_padre_craft                         = "codebuild-trigger_rebuild-service-role"
     trigger_rebuild_padre_meddea                        = "codebuild-trigger_rebuild-service-role"
     trigger_rebuild_padre_sharp                         = "codebuild-trigger_rebuild-service-role"
     trigger_rebuild_swxsoc                              = "codebuild-trigger_rebuild-service-role"
+    trigger_rebuild_swxsoc_reach                        = "codebuild-trigger_rebuild-service-role"
   }
 
   # GDCTB was the first mission created entirely by this root and demo is the
@@ -324,6 +328,10 @@ locals {
     "demo-smoke-test",
     "trigger_rebuild_gdctb_cape_eea",
     "trigger_rebuild_gdctb_craft",
+    "trigger_rebuild_impax_craft",
+    "trigger_rebuild_impax_iaxis",
+    "trigger_rebuild_impax_ifire",
+    "trigger_rebuild_swxsoc_reach",
   ])
 
   existing_image_webhooks = toset([
@@ -390,6 +398,27 @@ locals {
       connection_arn = var.hermes_codeconnection_arn
       targets        = ["build_hermes_sdc_aws_base_docker_image"]
     }
+    # The iMPAXSat organization has no CodeConnection, so the IMPAX triggers
+    # keep the account-level GitHub credential, like the IMPAX base image
+    # project. The shared SWxSOC connection cannot reach iMPAXSat repositories.
+    trigger_rebuild_impax_iaxis = {
+      mission        = "impax"
+      repository_url = "https://github.com/IMPAXSat/impax_iaxis"
+      connection_arn = ""
+      targets        = ["build_impax_sdc_aws_base_docker_image"]
+    }
+    trigger_rebuild_impax_ifire = {
+      mission        = "impax"
+      repository_url = "https://github.com/IMPAXSat/impax_ifire"
+      connection_arn = ""
+      targets        = ["build_impax_sdc_aws_base_docker_image"]
+    }
+    trigger_rebuild_impax_craft = {
+      mission        = "impax"
+      repository_url = "https://github.com/IMPAXSat/impax_craft"
+      connection_arn = ""
+      targets        = ["build_impax_sdc_aws_base_docker_image"]
+    }
     trigger_rebuild_padre_craft = {
       mission        = "padre"
       repository_url = "https://github.com/PADRESat/padre_craft"
@@ -420,6 +449,12 @@ locals {
         "build_padre_sdc_aws_base_docker_image",
         "build_swxsoc_pipeline_sdc_aws_base_docker_image",
       ]
+    }
+    trigger_rebuild_swxsoc_reach = {
+      mission        = "swxsoc"
+      repository_url = "https://github.com/swxsoc/swxsoc_reach"
+      connection_arn = var.shared_codeconnection_arn
+      targets        = ["build_swxsoc_pipeline_sdc_aws_base_docker_image"]
     }
   }
 
@@ -523,6 +558,7 @@ locals {
     "build_hermes_sdc_aws_sorting_lambda",
     "build_impax_sdc_aws_artifact_lambda",
     "build_impax_sdc_aws_base_docker_image",
+    "build_impax_sdc_aws_pipeline_architecture",
     "build_impax_sdc_aws_processing_lambda",
     "build_impax_sdc_aws_sorting_lambda",
     "build_padre_sdc_aws_artifact_lambda",
