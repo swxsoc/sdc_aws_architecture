@@ -61,6 +61,12 @@ every table in the ``public`` schema, now and later, a read-only session
 default, a 15 second statement timeout and a limit of 5 connections. It is safe
 to run again.
 
+A session can turn the read-only default off for itself, so what keeps the role
+from writing is that it holds no right to. The script therefore also takes from
+``PUBLIC`` the right to create objects in the ``public`` schema, which changes
+nothing in a database created on PostgreSQL 15 or later, and ends with an error
+if the role could still create or change anything.
+
 The grant on later tables covers tables created by ``timeseries_admin``.
 Whatever loads data into this database must create its tables as that user,
 or the read-only role will not see them.
