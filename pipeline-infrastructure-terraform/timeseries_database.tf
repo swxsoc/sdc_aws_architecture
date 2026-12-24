@@ -46,6 +46,18 @@ resource "aws_security_group" "timeseries_db_sg" {
     security_groups = [aws_security_group.lambda_sg.id]
   }
 
+  # A separate rule, so that adding hosts never rewrites the Lambda rule above.
+  dynamic "ingress" {
+    for_each = length(var.rds_additional_security_group_ids) > 0 ? [1] : []
+    content {
+      description     = "Hosts in the VPC that operators connect through"
+      from_port       = 5432
+      to_port         = 5432
+      protocol        = "tcp"
+      security_groups = var.rds_additional_security_group_ids
+    }
+  }
+
   # Operators outside the VPC come in through the same operator prefix list
   # as the MetaTracker database. Its entries are kept outside this repository.
   dynamic "ingress" {
@@ -110,9 +122,9 @@ resource "aws_db_instance" "timeseries" {
   # this repository creates, keep signing in with their passwords.
   iam_database_authentication_enabled = true
 
-  # Operators sit outside the VPC, so the instance has a public endpoint. The
-  # security group above is what limits who can reach it.
-  publicly_accessible    = true
+  # Private unless a mission asks otherwise. Operators outside the VPC forward a
+  # port through a host inside it; the security group above limits who connects.
+  publicly_accessible    = local.rds_publicly_accessible
   multi_az               = false
   vpc_security_group_ids = [aws_security_group.timeseries_db_sg[0].id]
 

@@ -215,6 +215,7 @@ run "plan_production_timeseries_database" {
     sf_image_tag                         = "test-immutable-sha"
     rds_operator_prefix_list_name        = "swxsoc-rds-operator-access"
     enable_timeseries_database           = true
+    rds_public_environments              = ["prod"]
   }
 
   override_data {
@@ -311,6 +312,11 @@ run "plan_production_timeseries_database" {
       ]) == 0
     )
     error_message = "The time-series database should admit the operator prefix list on 5432 and no CIDR blocks."
+  }
+
+  assert {
+    condition     = resource.aws_db_instance.timeseries[0].publicly_accessible
+    error_message = "A listed environment's time-series database should keep its public endpoint."
   }
 
   assert {
