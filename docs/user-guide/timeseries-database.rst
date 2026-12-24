@@ -32,9 +32,9 @@ For ``prod-padre`` the names are:
   here are not granted it and sign in with their passwords.
 - **Database** ``padre_timeseries``, owned by ``timeseries_admin``.
 - **Security group** that admits port 5432 from the mission Lambdas and from
-  the operator prefix list named by ``rds_operator_prefix_list_name``. The
-  instance has a public endpoint because operators are outside the VPC; the
-  security group is what limits who can reach it. A mission with
+  the hosts and operator prefix list described in
+  :ref:`private-database-access`. The instance has no public endpoint unless
+  ``rds_public_environments`` lists its environment. A mission with
   ``enable_mcp_server`` also admits the security group of its MCP server
   function, which reads the database from inside the VPC; see
   :ref:`mcp-server`.
@@ -46,15 +46,42 @@ The size is set by ``timeseries_database_instance_class``,
 ``timeseries_database_allocated_storage`` and
 ``timeseries_database_max_allocated_storage``.
 
-Creating the read-only role
+.. _private-database-access:
+
+Reaching a private database
 ---------------------------
-Terraform does not connect to Postgres, so it stores the read-only password
-but does not create the role. After the first apply, run this once from a
-machine whose address is in the operator prefix list:
+The MetaTracker and time-series instances have no public endpoint unless
+``rds_public_environments`` lists their environment. From outside the VPC, forward a local
+port through a host that the database's security group admits
+(``rds_additional_security_group_ids``). This needs the AWS CLI, its Session
+Manager plugin and permission to start a session on that host:
 
 .. code-block:: bash
 
-   scripts/create_timeseries_readonly_role.sh padre
+   aws ssm start-session --region us-east-1 --target <instance-id> \
+     --document-name AWS-StartPortForwardingSessionToRemoteHost \
+     --parameters '{"host":["<database-endpoint>"],"portNumber":["5432"],"localPortNumber":["5432"]}'
+
+Leave that running. In a second terminal, keep the database endpoint as
+``host``, so TLS still checks the right name, and send the connection into the
+tunnel with ``hostaddr``:
+
+.. code-block:: bash
+
+   psql "host=<database-endpoint> hostaddr=127.0.0.1 port=5432 dbname=<database> user=<user> sslmode=require"
+
+The helper scripts under ``scripts/`` work the same way with
+``PGHOSTADDR=127.0.0.1`` in front of the command.
+
+Creating the read-only role
+---------------------------
+Terraform does not connect to Postgres, so it stores the read-only password
+but does not create the role. After the first apply, run this once with a port
+forwarded to the instance (see :ref:`private-database-access`):
+
+.. code-block:: bash
+
+   PGHOSTADDR=127.0.0.1 scripts/create_timeseries_readonly_role.sh padre
 
 The script reads both secrets and creates ``mcp_readonly`` with ``SELECT`` on
 every table in the ``public`` schema, now and later, a read-only session

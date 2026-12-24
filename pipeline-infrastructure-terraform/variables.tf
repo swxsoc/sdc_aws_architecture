@@ -362,6 +362,17 @@ variable "rds_ingress_cidr_blocks" {
   default     = []
 }
 
+variable "rds_public_environments" {
+  type        = set(string)
+  description = "Environments (\"dev\", \"prod\") whose RDS instances get a public endpoint, for clients outside AWS that connect directly. Instances elsewhere are private, and operators reach them by forwarding a port through a host in the VPC with Session Manager. Security group rules decide who may connect either way."
+  default     = []
+
+  validation {
+    condition     = length(setsubtract(var.rds_public_environments, ["dev", "prod"])) == 0
+    error_message = "rds_public_environments may only contain \"dev\" and \"prod\"."
+  }
+}
+
 variable "rds_operator_prefix_list_name" {
   type        = string
   description = <<-EOT

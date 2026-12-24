@@ -1189,6 +1189,7 @@ run "plan_rds_operator_prefix_list" {
     sf_image_tag                         = "test-immutable-sha"
     rds_operator_prefix_list_name        = "swxsoc-rds-operator-access"
     enable_timeseries_database           = true
+    rds_public_environments              = ["dev"]
   }
 
   override_data {
@@ -1233,6 +1234,16 @@ run "plan_rds_operator_prefix_list" {
       id   = "pl-0123456789abcdef0"
       name = "swxsoc-rds-operator-access"
     }
+  }
+
+  assert {
+    condition     = resource.aws_db_instance.rds_instance.publicly_accessible
+    error_message = "A listed environment's MetaTracker database should keep its public endpoint, or direct clients are cut off."
+  }
+
+  assert {
+    condition     = resource.aws_db_instance.rds_instance.backup_retention_period == 7
+    error_message = "The MetaTracker database should keep seven days of automated backups."
   }
 
   assert {
@@ -1294,6 +1305,7 @@ run "plan_dev_ignores_mcp_server" {
     rds_operator_prefix_list_name        = "swxsoc-rds-operator-access"
     enable_timeseries_database           = true
     enable_mcp_server                    = true
+    rds_public_environments              = ["prod"]
     enable_mcp_lambda                    = true
     mcp_server_oauth_allowed_groups      = ["example-org"]
     mcp_server_hostname                  = "mcp.example.test"
@@ -1342,6 +1354,11 @@ run "plan_dev_ignores_mcp_server" {
       id   = "pl-0123456789abcdef0"
       name = "swxsoc-rds-operator-access"
     }
+  }
+
+  assert {
+    condition     = !resource.aws_db_instance.rds_instance.publicly_accessible
+    error_message = "A database whose environment is not listed must have no public endpoint."
   }
 
   assert {
