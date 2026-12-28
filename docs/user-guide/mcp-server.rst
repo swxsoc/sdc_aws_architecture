@@ -195,11 +195,13 @@ Three people or roles are named:
 
 - the **operator**, with AWS credentials for the account, Terraform 1.14.x,
   ``aws``, ``jq``, ``psql``, ``git`` and ``curl``, and a path to the
-  databases. These are private unless the mission lists the environment in
-  ``rds_public_environments``. For a private one, forward a port as in
-  :ref:`private-database-access` and put ``PGHOSTADDR=127.0.0.1`` in front of
-  the helper scripts; the steps below that mention the operator prefix list
-  (``swxsoc-rds-operator-access``) are then not needed;
+  databases. A database has a public endpoint if the mission lists its
+  environment in ``rds_public_environments``, as ``padre.tfvars`` does for
+  both, and the operator then needs an address in the operator prefix list
+  (``swxsoc-rds-operator-access``). For a private database, forward a port as
+  in :ref:`private-database-access` and put ``PGHOSTADDR=127.0.0.1`` in front
+  of each helper script and ``psql`` command that connects. The checks of the
+  prefix list then do not apply, but every step still has to be run;
 - an **owner of the GitHub organization** (``PADRESat``), for the OAuth app;
 - a **maintainer** of each repository, to merge pull requests and push a tag.
 

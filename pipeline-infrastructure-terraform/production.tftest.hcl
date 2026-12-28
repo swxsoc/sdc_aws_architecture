@@ -216,6 +216,7 @@ run "plan_production_timeseries_database" {
     rds_operator_prefix_list_name        = "swxsoc-rds-operator-access"
     enable_timeseries_database           = true
     rds_public_environments              = ["prod"]
+    rds_additional_security_group_ids    = ["sg-0123456789abcdef0"]
   }
 
   override_data {
@@ -317,6 +318,14 @@ run "plan_production_timeseries_database" {
   assert {
     condition     = resource.aws_db_instance.timeseries[0].publicly_accessible
     error_message = "A listed environment's time-series database should keep its public endpoint."
+  }
+
+  assert {
+    condition = length([
+      for rule in resource.aws_security_group.timeseries_db_sg[0].ingress : rule
+      if rule.description == "Hosts in the VPC that operators connect through" && rule.from_port == 5432 && rule.to_port == 5432 && contains(coalesce(rule.security_groups, []), "sg-0123456789abcdef0")
+    ]) == 1
+    error_message = "The time-series database should admit the hosts that operators connect through on 5432."
   }
 
   assert {

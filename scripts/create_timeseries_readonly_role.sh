@@ -11,8 +11,9 @@
 #   scripts/create_timeseries_readonly_role.sh <mission> [region]
 #   scripts/create_timeseries_readonly_role.sh padre
 #
-# Needs: aws, jq and psql, and a network path to the database (your address
-# must be in the operator prefix list).
+# Needs: aws, jq and psql, and a network path to the database: your address in
+# the operator prefix list or, for a private database, a forwarded port and
+# PGHOSTADDR=127.0.0.1.
 set -euo pipefail
 
 mission="${1:?usage: $0 <mission> [region]}"

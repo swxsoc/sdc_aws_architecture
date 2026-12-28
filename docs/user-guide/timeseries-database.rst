@@ -51,10 +51,24 @@ The size is set by ``timeseries_database_instance_class``,
 Reaching a private database
 ---------------------------
 The MetaTracker and time-series instances have no public endpoint unless
-``rds_public_environments`` lists their environment. From outside the VPC, forward a local
-port through a host that the database's security group admits
-(``rds_additional_security_group_ids``). This needs the AWS CLI, its Session
-Manager plugin and permission to start a session on that host:
+``rds_public_environments`` lists their environment. From outside the VPC,
+forward a local port through a host inside it. The host needs both of these:
+
+- a security group that the database admits
+  (``rds_additional_security_group_ids``);
+- to be online in Session Manager, with SSM Agent 3.1.1374.0 or later, which
+  can forward a port to a remote host.
+
+You also need the AWS CLI, its Session Manager plugin and permission to start a
+session on that host. Check the host first:
+
+.. code-block:: bash
+
+   aws ssm describe-instance-information --region us-east-1 \
+     --filters Key=InstanceIds,Values=<instance-id> \
+     --query 'InstanceInformationList[].[PingStatus,AgentVersion]' --output text
+
+Success: ``Online`` and a version. Then forward the port:
 
 .. code-block:: bash
 
@@ -63,25 +77,33 @@ Manager plugin and permission to start a session on that host:
      --parameters '{"host":["<database-endpoint>"],"portNumber":["5432"],"localPortNumber":["5432"]}'
 
 Leave that running. In a second terminal, keep the database endpoint as
-``host``, so TLS still checks the right name, and send the connection into the
-tunnel with ``hostaddr``:
+``host`` and send the connection into the tunnel with ``hostaddr``. With
+``sslmode=verify-full`` and the Amazon RDS certificate bundle, ``psql`` also
+checks that the server it reaches holds a certificate for that endpoint:
 
 .. code-block:: bash
 
-   psql "host=<database-endpoint> hostaddr=127.0.0.1 port=5432 dbname=<database> user=<user> sslmode=require"
+   curl -sSO https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
+   psql "host=<database-endpoint> hostaddr=127.0.0.1 port=5432 dbname=<database> user=<user> sslmode=verify-full sslrootcert=global-bundle.pem"
 
 The helper scripts under ``scripts/`` work the same way with
-``PGHOSTADDR=127.0.0.1`` in front of the command.
+``PGHOSTADDR=127.0.0.1`` in front of the command. They connect with
+``sslmode=require``, which encrypts the connection but does not check the
+server's name.
 
 Creating the read-only role
 ---------------------------
 Terraform does not connect to Postgres, so it stores the read-only password
-but does not create the role. After the first apply, run this once with a port
-forwarded to the instance (see :ref:`private-database-access`):
+but does not create the role. After the first apply, run this once from a
+machine whose address is in the operator prefix list:
 
 .. code-block:: bash
 
-   PGHOSTADDR=127.0.0.1 scripts/create_timeseries_readonly_role.sh padre
+   scripts/create_timeseries_readonly_role.sh padre
+
+For a private instance, forward a port to it instead (see
+:ref:`private-database-access`) and put ``PGHOSTADDR=127.0.0.1`` in front of
+the command.
 
 The script reads both secrets and creates ``mcp_readonly`` with ``SELECT`` on
 every table in the ``public`` schema, now and later, a read-only session

@@ -25,8 +25,8 @@
 # mcp_server_reserved_concurrency. MCP_TOKEN_DB_CONNECTION_LIMIT overrides it.
 #
 # Needs: aws, jq and psql, a checkout of the MCP server repository, and a
-# network path to the database (your address must be in the operator prefix
-# list).
+# network path to the database: your address in the operator prefix list or,
+# for a private database, a forwarded port and PGHOSTADDR=127.0.0.1.
 set -euo pipefail
 
 usage="usage: $0 <mission> <server checkout> [region]"
