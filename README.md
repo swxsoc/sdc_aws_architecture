@@ -38,13 +38,13 @@ This repository contains Terraform configurations for managing AWS infrastructur
 - Managed in `deployment-infrastructure-terraform/`
 - Uses a dedicated S3 state key and the default workspace
 - Declaratively imports all 33 live CodeBuild projects and adds one dedicated
-  base-architecture project, the eight GDC Trailblazer (gdctb) projects, the
-  five demo mission projects, the demo smoke test, the PADRE MCP server
-  image project, and the three IMPAX and one REACH dependency triggers, for
-  53 managed projects in total
+  base-architecture project, the five
+  demo mission projects, the demo smoke test, the PADRE MCP server image
+  project, and the three IMPAX and one REACH dependency triggers, for 45
+  managed projects in total
 - Owns their predictable service roles, policies, webhooks, log groups, and tags
 - Generates a mission's standard projects from one entry in `local.missions`
-- Manages the fifteen dependency rebuild triggers, the PADRE reprocessing job,
+- Manages the thirteen dependency rebuild triggers, the PADRE reprocessing job,
   and the demo smoke test as least-privilege support projects with generated
   buildspecs
 
@@ -72,25 +72,9 @@ terraform apply -var-file=<mission>.tfvars
 ```
 
 ### gdctb Notes
-- `gdctb.tfvars` is the GDC Trailblazer mission: `mission_name = "gdctb"`,
-  `instrument_names = ["craft", "cape-eea"]` (craft first, by convention), and
-  the four Lambda components including concating, matching the fan-out in the
-  GDC-Trailblazer base image buildspec.
-- Nothing exists in AWS for gdctb yet. Create the `dev-gdctb` and `prod-gdctb`
-  workspaces, seed and tag the external
-  `swxsoc/<dev|prod>/gdctb/communications/mattermost` secret, then apply with
-  every `enable_*_lambda` flag false so the buckets, topics, queues, ECR
-  repositories, and database are created before any image exists.
-- Apply the deployment root to create the gdctb CodeBuild projects, run
-  `build_gdctb_sdc_aws_base_docker_image`, and once each Lambda image has been
-  pushed set its `enable_*_lambda` flag to true. Keep
-  `adopt_existing_lambda_log_groups = false` through those applies, which
-  create the log groups; remove it only after every Lambda log group exists in
-  both workspaces, or the plan fails importing a group that is not there.
-- Set `enable_grafana_secret = true` once
-  `swxsoc/<dev|prod>/gdctb/processing/grafana` holds the API key for the
-  GDCTB Grafana instance (http://grafana.gdctb.swsoc.smce.nasa.gov/), which is
-  deployed from the `sdc_aws_grafana` repository alongside the other missions.
+- The mission is being renamed to `gdc`. The deployment root no longer has any
+  gdctb CodeBuild project, and `gdctb.tfvars` is kept only to destroy the
+  `dev-gdctb` and `prod-gdctb` workspaces.
 
 ### demo Notes
 
@@ -135,7 +119,7 @@ and develop features without touching a live dev or prod pipeline.
   library. demo is an example of a stock mission, craft and nothing else; a
   real mission also has its science instruments. No legacy mission entry
   changes.
-- Bootstrap order, the same as gdctb:
+- Bootstrap order:
   1. Make the companion changes in other repositories, in this order.
      First, and before the deployment root is applied in step 3: demo has no
      base image repository, so `build_demo_sdc_aws_base_docker_image` builds

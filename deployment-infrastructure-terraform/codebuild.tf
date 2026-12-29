@@ -13,10 +13,6 @@ locals {
       base_repository_url = "https://github.com/swxsoc/swxsoc_pipeline_sdc_aws_base_docker_image"
       lambda_components   = toset(["processing", "sorting", "artifacts"])
     }
-    gdctb = {
-      base_repository_url = "https://github.com/GDC-Trailblazer/sdc_aws_base_docker_image"
-      lambda_components   = toset(["processing", "sorting", "artifacts", "concating"])
-    }
     hermes = {
       base_repository_url = "https://github.com/HERMES-SOC/sdc_aws_base_docker_image.git"
       lambda_components   = toset(["processing", "sorting", "artifacts"])
@@ -57,13 +53,10 @@ locals {
   # its source repository, not the mission it builds for. Webhook creation and
   # commit status reporting fail when the two disagree. An organization with no
   # connection (iMPAXSat) keeps the account-level GitHub credential.
-  gdctb_codeconnection_arn = try(data.aws_codestarconnections_connection.gdctb[0].arn, "")
-
   github_org_connections = {
-    "GDC-Trailblazer" = local.gdctb_codeconnection_arn
-    "HERMES-SOC"      = var.hermes_codeconnection_arn
-    "PADRESat"        = var.padre_codeconnection_arn
-    "swxsoc"          = var.shared_codeconnection_arn
+    "HERMES-SOC" = var.hermes_codeconnection_arn
+    "PADRESat"   = var.padre_codeconnection_arn
+    "swxsoc"     = var.shared_codeconnection_arn
   }
 
   lambda_components = {
@@ -239,8 +232,6 @@ locals {
     build_swxsoc_pipeline_sdc_aws_processing_lambda     = "codebuild-build_swxsoc_pipeline_sdc_aws_processing_lambda-sr"
     build_swxsoc_pipeline_sdc_aws_sorting_lambda        = "codebuild-build_swxsoc_pipeline_sdc_aws_sorting_lambda-sr"
     padre-reprocessing-requests                         = "codebuild-padre-reprocessing-pipeline-service-role"
-    trigger_rebuild_gdctb_cape_eea                      = "codebuild-trigger_rebuild-service-role"
-    trigger_rebuild_gdctb_craft                         = "codebuild-trigger_rebuild-service-role"
     trigger_rebuild_hermes_core                         = "codebuild-trigger_rebuild-service-role"
     trigger_rebuild_hermes_eea                          = "codebuild-trigger_rebuild-service-role"
     trigger_rebuild_hermes_merit                        = "codebuild-trigger_rebuild-service-role"
@@ -256,25 +247,18 @@ locals {
     trigger_rebuild_swxsoc_reach                        = "codebuild-trigger_rebuild-service-role"
   }
 
-  # GDCTB was the first mission created entirely by this root and demo is the
-  # second, so every one of their projects gets a role of its own, named like
-  # the base architecture role. So does a project added to a live mission
-  # after its adoption, such as the PADRE MCP server.
+  # Demo was created entirely by this root, so every one of its projects gets a
+  # role of its own, named like the base architecture role. So does a project
+  # added to a live mission after its adoption, such as the PADRE MCP server.
   new_service_roles = {
-    build_demo_sdc_aws_artifact_lambda        = "swxsoc-codebuild-demo-artifact-lambda"
-    build_demo_sdc_aws_base_docker_image      = "swxsoc-codebuild-demo-base-docker-image"
-    build_demo_sdc_aws_pipeline_architecture  = "swxsoc-codebuild-demo-pipeline-architecture"
-    build_demo_sdc_aws_processing_lambda      = "swxsoc-codebuild-demo-processing-lambda"
-    build_demo_sdc_aws_sorting_lambda         = "swxsoc-codebuild-demo-sorting-lambda"
-    demo-smoke-test                           = "swxsoc-codebuild-demo-smoke-test"
-    build_gdctb_sdc_aws_artifact_lambda       = "swxsoc-codebuild-gdctb-artifact-lambda"
-    build_gdctb_sdc_aws_base_docker_image     = "swxsoc-codebuild-gdctb-base-docker-image"
-    build_gdctb_sdc_aws_concating_lambda      = "swxsoc-codebuild-gdctb-concating-lambda"
-    build_gdctb_sdc_aws_pipeline_architecture = "swxsoc-codebuild-gdctb-pipeline-architecture"
-    build_gdctb_sdc_aws_processing_lambda     = "swxsoc-codebuild-gdctb-processing-lambda"
-    build_gdctb_sdc_aws_sorting_lambda        = "swxsoc-codebuild-gdctb-sorting-lambda"
-    build_padre_sdc_aws_mcp_server            = "swxsoc-codebuild-padre-mcp-server"
-    build_swxsoc_sdc_aws_base_architecture    = "swxsoc-codebuild-swxsoc-base-architecture"
+    build_demo_sdc_aws_artifact_lambda       = "swxsoc-codebuild-demo-artifact-lambda"
+    build_demo_sdc_aws_base_docker_image     = "swxsoc-codebuild-demo-base-docker-image"
+    build_demo_sdc_aws_pipeline_architecture = "swxsoc-codebuild-demo-pipeline-architecture"
+    build_demo_sdc_aws_processing_lambda     = "swxsoc-codebuild-demo-processing-lambda"
+    build_demo_sdc_aws_sorting_lambda        = "swxsoc-codebuild-demo-sorting-lambda"
+    demo-smoke-test                          = "swxsoc-codebuild-demo-smoke-test"
+    build_padre_sdc_aws_mcp_server           = "swxsoc-codebuild-padre-mcp-server"
+    build_swxsoc_sdc_aws_base_architecture   = "swxsoc-codebuild-swxsoc-base-architecture"
   }
 
   project_role_name = merge(local.existing_service_roles, local.new_service_roles)
@@ -317,17 +301,9 @@ locals {
     "build_demo_sdc_aws_pipeline_architecture",
     "build_demo_sdc_aws_processing_lambda",
     "build_demo_sdc_aws_sorting_lambda",
-    "build_gdctb_sdc_aws_artifact_lambda",
-    "build_gdctb_sdc_aws_base_docker_image",
-    "build_gdctb_sdc_aws_concating_lambda",
-    "build_gdctb_sdc_aws_pipeline_architecture",
-    "build_gdctb_sdc_aws_processing_lambda",
-    "build_gdctb_sdc_aws_sorting_lambda",
     "build_padre_sdc_aws_mcp_server",
     "build_swxsoc_sdc_aws_base_architecture",
     "demo-smoke-test",
-    "trigger_rebuild_gdctb_cape_eea",
-    "trigger_rebuild_gdctb_craft",
     "trigger_rebuild_impax_craft",
     "trigger_rebuild_impax_iaxis",
     "trigger_rebuild_impax_ifire",
@@ -356,18 +332,6 @@ locals {
   ])
 
   dependency_trigger_projects = {
-    trigger_rebuild_gdctb_cape_eea = {
-      mission        = "gdctb"
-      repository_url = "https://github.com/GDC-Trailblazer/gdctb_cape_eea"
-      connection_arn = local.gdctb_codeconnection_arn
-      targets        = ["build_gdctb_sdc_aws_base_docker_image"]
-    }
-    trigger_rebuild_gdctb_craft = {
-      mission        = "gdctb"
-      repository_url = "https://github.com/GDC-Trailblazer/gdctb_craft"
-      connection_arn = local.gdctb_codeconnection_arn
-      targets        = ["build_gdctb_sdc_aws_base_docker_image"]
-    }
     trigger_rebuild_hermes_core = {
       mission        = "hermes"
       repository_url = "https://github.com/HERMES-SOC/hermes_core"
@@ -443,7 +407,6 @@ locals {
       connection_arn = var.shared_codeconnection_arn
       targets = [
         "build_demo_sdc_aws_base_docker_image",
-        "build_gdctb_sdc_aws_base_docker_image",
         "build_hermes_sdc_aws_base_docker_image",
         "build_impax_sdc_aws_base_docker_image",
         "build_padre_sdc_aws_base_docker_image",
