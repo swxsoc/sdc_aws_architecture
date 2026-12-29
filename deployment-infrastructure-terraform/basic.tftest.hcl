@@ -15,13 +15,6 @@ run "plan_deployment_projects" {
   }
 
   override_data {
-    target = data.aws_codestarconnections_connection.gdctb[0]
-    values = {
-      arn = "arn:aws:codeconnections:us-east-1:123456789012:connection/00000000-0000-0000-0000-000000000000"
-    }
-  }
-
-  override_data {
     target = data.aws_partition.current
     values = {
       partition = "aws"
@@ -36,8 +29,8 @@ run "plan_deployment_projects" {
   }
 
   assert {
-    condition     = length(resource.aws_codebuild_project.pipeline) == 36 && length(resource.aws_codebuild_project.support) == 17
-    error_message = "The complete live fleet, its base deployment project, the GDCTB mission, the demo mission, the demo smoke test, the PADRE MCP server, and the IMPAX and REACH triggers should produce 53 managed CodeBuild projects."
+    condition     = length(resource.aws_codebuild_project.pipeline) == 30 && length(resource.aws_codebuild_project.support) == 15
+    error_message = "The complete live fleet, its base deployment project, the demo mission, the demo smoke test, the PADRE MCP server, and the IMPAX and REACH triggers should produce 45 managed CodeBuild projects."
   }
 
   assert {
@@ -126,17 +119,6 @@ run "plan_deployment_projects" {
   }
 
   assert {
-    condition = (
-      resource.aws_codebuild_project.pipeline["build_gdctb_sdc_aws_concating_lambda"].environment[0].privileged_mode &&
-      resource.aws_codebuild_project.pipeline["build_gdctb_sdc_aws_concating_lambda"].tags["Mission"] == "gdctb" &&
-      resource.aws_codebuild_project.pipeline["build_gdctb_sdc_aws_concating_lambda"].tags["Service"] == "concating" &&
-      !resource.aws_codebuild_project.pipeline["build_gdctb_sdc_aws_pipeline_architecture"].environment[0].privileged_mode &&
-      resource.aws_codebuild_project.pipeline["build_gdctb_sdc_aws_base_docker_image"].source[0].location == "https://github.com/GDC-Trailblazer/sdc_aws_base_docker_image"
-    )
-    error_message = "GDCTB must get base, architecture, and all four Lambda image projects, including concating, from its mission entry."
-  }
-
-  assert {
     condition     = resource.aws_codebuild_project.pipeline["build_padre_sdc_aws_concating_lambda"].environment[0].privileged_mode
     error_message = "Lambda image builds must enable Docker privileged mode."
   }
@@ -188,16 +170,12 @@ run "plan_deployment_projects" {
       resource.aws_codebuild_project.pipeline["build_impax_sdc_aws_pipeline_architecture"].source[0].auth[0].resource == var.shared_codeconnection_arn &&
       resource.aws_codebuild_project.pipeline["build_hermes_sdc_aws_base_docker_image"].source[0].auth[0].resource == var.hermes_codeconnection_arn &&
       resource.aws_codebuild_project.pipeline["build_padre_sdc_aws_base_docker_image"].source[0].auth[0].resource == var.padre_codeconnection_arn &&
-      resource.aws_codebuild_project.pipeline["build_gdctb_sdc_aws_pipeline_architecture"].source[0].auth[0].resource == var.shared_codeconnection_arn &&
       length(resource.aws_codebuild_project.pipeline["build_impax_sdc_aws_base_docker_image"].source[0].auth) == 0 &&
       alltrue([
         for name in ["trigger_rebuild_impax_craft", "trigger_rebuild_impax_iaxis", "trigger_rebuild_impax_ifire"] :
         length(resource.aws_codebuild_project.support[name].source[0].auth) == 0
       ]) &&
       resource.aws_codebuild_project.support["trigger_rebuild_swxsoc_reach"].source[0].auth[0].resource == var.shared_codeconnection_arn &&
-      resource.aws_codebuild_project.pipeline["build_gdctb_sdc_aws_base_docker_image"].source[0].auth[0].resource == local.gdctb_codeconnection_arn &&
-      resource.aws_codebuild_project.support["trigger_rebuild_gdctb_craft"].source[0].auth[0].resource == local.gdctb_codeconnection_arn &&
-      resource.aws_codebuild_project.support["trigger_rebuild_gdctb_cape_eea"].source[0].auth[0].resource == local.gdctb_codeconnection_arn &&
       resource.aws_codebuild_project.support["trigger_rebuild_padre_craft"].source[0].auth[0].resource == var.padre_codeconnection_arn
     )
     error_message = "Each project must use the CodeConnection of the GitHub organization that owns its repository, or no connection when that organization has none."
@@ -205,7 +183,7 @@ run "plan_deployment_projects" {
 
   assert {
     condition = (
-      length(resource.aws_cloudwatch_log_group.codebuild) == 53 &&
+      length(resource.aws_cloudwatch_log_group.codebuild) == 45 &&
       resource.aws_cloudwatch_log_group.codebuild["trigger_rebuild_hermes_core"].retention_in_days == 90 &&
       resource.aws_cloudwatch_log_group.codebuild["trigger_rebuild_hermes_core"].tags["Mission"] == "hermes"
     )
@@ -217,9 +195,7 @@ run "plan_deployment_projects" {
       resource.aws_codebuild_project.support["trigger_rebuild_swxsoc"].tags["Service"] == "dependency-rebuild" &&
       strcontains(resource.aws_codebuild_project.support["trigger_rebuild_swxsoc"].source[0].buildspec, "SWxSOC BUILD: DEPENDENCY REBUILD TRIGGER") &&
       strcontains(resource.aws_codebuild_project.support["trigger_rebuild_swxsoc"].source[0].buildspec, "build_impax_sdc_aws_base_docker_image") &&
-      strcontains(resource.aws_codebuild_project.support["trigger_rebuild_swxsoc"].source[0].buildspec, "start_target_build \"build_gdctb_sdc_aws_base_docker_image\"\n") &&
-      strcontains(resource.aws_codebuild_project.support["trigger_rebuild_swxsoc"].source[0].buildspec, "start_target_build \"build_demo_sdc_aws_base_docker_image\" DEVELOPMENT\n") &&
-      !strcontains(resource.aws_codebuild_project.support["trigger_rebuild_swxsoc"].source[0].buildspec, "start_target_build \"build_gdctb_sdc_aws_base_docker_image\" DEVELOPMENT")
+      strcontains(resource.aws_codebuild_project.support["trigger_rebuild_swxsoc"].source[0].buildspec, "start_target_build \"build_demo_sdc_aws_base_docker_image\" DEVELOPMENT\n")
     )
     error_message = "The SWxSOC dependency trigger must be tagged, bannered, and fan out to every mission base image."
   }
@@ -228,12 +204,9 @@ run "plan_deployment_projects" {
     condition = (
       length(local.adopted_pipeline_projects) == 23 &&
       length(local.adopted_support_projects) == 10 &&
-      !contains(keys(local.adopted_pipeline_projects), "build_gdctb_sdc_aws_base_docker_image") &&
       !contains(keys(local.adopted_pipeline_projects), "build_demo_sdc_aws_base_docker_image") &&
       !contains(keys(local.adopted_pipeline_projects), "build_demo_sdc_aws_pipeline_architecture") &&
       !contains(keys(local.adopted_pipeline_projects), "build_swxsoc_sdc_aws_base_architecture") &&
-      !contains(keys(local.adopted_support_projects), "trigger_rebuild_gdctb_cape_eea") &&
-      !contains(keys(local.adopted_support_projects), "trigger_rebuild_gdctb_craft") &&
       !contains(keys(local.adopted_support_projects), "trigger_rebuild_impax_craft") &&
       !contains(keys(local.adopted_support_projects), "trigger_rebuild_impax_iaxis") &&
       !contains(keys(local.adopted_support_projects), "trigger_rebuild_impax_ifire") &&
@@ -242,16 +215,7 @@ run "plan_deployment_projects" {
       contains(keys(local.adopted_support_projects), "trigger_rebuild_padre_craft") &&
       contains(keys(local.adopted_pipeline_projects), "build_impax_sdc_aws_base_docker_image")
     )
-    error_message = "With adoption enabled, the imports must cover exactly the 33 live projects and skip every new GDCTB and demo project, the GDCTB, IMPAX, and REACH triggers, the demo smoke test, the PADRE MCP server project, and the base architecture project."
-  }
-
-  assert {
-    condition = (
-      resource.aws_codebuild_project.support["trigger_rebuild_gdctb_cape_eea"].tags["Mission"] == "gdctb" &&
-      strcontains(resource.aws_codebuild_project.support["trigger_rebuild_gdctb_cape_eea"].source[0].buildspec, "start_target_build \"build_gdctb_sdc_aws_base_docker_image\"") &&
-      !strcontains(resource.aws_codebuild_project.support["trigger_rebuild_gdctb_cape_eea"].source[0].buildspec, "build_padre_sdc_aws_base_docker_image")
-    )
-    error_message = "Each GDCTB instrument trigger must rebuild only the GDCTB base image."
+    error_message = "With adoption enabled, the imports must cover exactly the 33 live projects and skip every new demo project, the IMPAX and REACH triggers, the demo smoke test, the PADRE MCP server project, and the base architecture project."
   }
 
   assert {
@@ -277,9 +241,9 @@ run "plan_deployment_projects" {
           for filter in group.filter : filter.type == "HEAD_REF" && filter.pattern == "^refs/tags/.+"
         ]
       ])) &&
-      length(resource.aws_codebuild_webhook.image["build_gdctb_sdc_aws_processing_lambda"].filter_group) == 3 &&
+      length(resource.aws_codebuild_webhook.image["build_hermes_sdc_aws_processing_lambda"].filter_group) == 3 &&
       anytrue(flatten([
-        for group in resource.aws_codebuild_webhook.image["build_gdctb_sdc_aws_processing_lambda"].filter_group : [
+        for group in resource.aws_codebuild_webhook.image["build_hermes_sdc_aws_processing_lambda"].filter_group : [
           for filter in group.filter : filter.type == "HEAD_REF" && filter.pattern == "^refs/tags/.+"
         ]
       ])) &&
@@ -290,28 +254,25 @@ run "plan_deployment_projects" {
 
   assert {
     condition = (
-      length(resource.aws_iam_role.codebuild) == 39 &&
+      length(resource.aws_iam_role.codebuild) == 33 &&
       resource.aws_iam_role.codebuild["swxsoc-codebuild-demo-sorting-lambda"].path == "/" &&
       resource.aws_iam_role.codebuild["swxsoc-codebuild-demo-sorting-lambda"].tags["Mission"] == "demo" &&
       resource.aws_iam_role.codebuild["swxsoc-codebuild-demo-sorting-lambda"].tags["Service"] == "sorting" &&
       resource.aws_iam_role.codebuild["codebuild-trigger_rebuild-service-role"].path == "/service-role/" &&
       resource.aws_iam_role.codebuild["swxsoc-codebuild-swxsoc-base-architecture"].path == "/" &&
-      resource.aws_iam_role.codebuild["swxsoc-codebuild-gdctb-processing-lambda"].path == "/" &&
-      resource.aws_iam_role.codebuild["swxsoc-codebuild-gdctb-processing-lambda"].tags["Mission"] == "gdctb" &&
-      resource.aws_iam_role.codebuild["swxsoc-codebuild-gdctb-processing-lambda"].tags["Service"] == "processing" &&
       resource.aws_iam_role.codebuild["padre-sdc-aws-base-docker-image"].tags["Mission"] == "padre" &&
       resource.aws_iam_role.codebuild["codebuild-trigger_rebuild-service-role"].tags["Service"] == "dependency-rebuild" &&
       resource.aws_iam_role_policy.codebuild["codebuild-trigger_rebuild-service-role"].name == "swxsoc-codebuild-managed"
     )
-    error_message = "The 25 live service roles must be adopted under their existing names and paths, with new roles for the base architecture project, each GDCTB and demo project, the demo smoke test, and the PADRE MCP server project."
+    error_message = "The 25 live service roles must be adopted under their existing names and paths, with new roles for the base architecture project, each demo project, the demo smoke test, and the PADRE MCP server project."
   }
 
   assert {
     condition = alltrue([
-      for target in ["build_demo_sdc_aws_base_docker_image", "build_gdctb_sdc_aws_base_docker_image", "build_hermes_sdc_aws_base_docker_image", "build_impax_sdc_aws_base_docker_image", "build_padre_sdc_aws_base_docker_image", "build_swxsoc_pipeline_sdc_aws_base_docker_image"] :
+      for target in ["build_demo_sdc_aws_base_docker_image", "build_hermes_sdc_aws_base_docker_image", "build_impax_sdc_aws_base_docker_image", "build_padre_sdc_aws_base_docker_image", "build_swxsoc_pipeline_sdc_aws_base_docker_image"] :
       strcontains(resource.aws_iam_role_policy.codebuild["codebuild-trigger_rebuild-service-role"].policy, "project/${target}")
     ])
-    error_message = "The shared trigger role's managed policy must cover every base image the fifteen triggers start."
+    error_message = "The shared trigger role's managed policy must cover every base image the thirteen triggers start."
   }
 
   assert {
@@ -348,7 +309,6 @@ run "plan_deployment_projects" {
       strcontains(resource.aws_iam_role_policy.codebuild["swxsoc-codebuild-demo-smoke-test"].policy, "arn:aws:s3:::dev-demo-craft") &&
       strcontains(resource.aws_iam_role_policy.codebuild["swxsoc-codebuild-demo-smoke-test"].policy, "secret:swxsoc/dev/demo/*") &&
       strcontains(resource.aws_iam_role_policy.codebuild["swxsoc-codebuild-demo-smoke-test"].policy, "database/dev-demo_sdc_aws_logs/table/dev-demo_sdc_aws_s3_bucket_log_table") &&
-      !strcontains(resource.aws_iam_role_policy.codebuild["swxsoc-codebuild-demo-smoke-test"].policy, "gdctb") &&
       !strcontains(resource.aws_iam_role_policy.codebuild["swxsoc-codebuild-demo-smoke-test"].policy, "lambda:InvokeFunction") &&
       !strcontains(resource.aws_iam_role_policy.codebuild["swxsoc-codebuild-demo-smoke-test"].policy, "s3:*")
     )
@@ -371,13 +331,6 @@ run "plan_demo_smoke_test_schedule_off" {
     target = data.aws_caller_identity.current
     values = {
       account_id = "123456789012"
-    }
-  }
-
-  override_data {
-    target = data.aws_codestarconnections_connection.gdctb[0]
-    values = {
-      arn = "arn:aws:codeconnections:us-east-1:123456789012:connection/00000000-0000-0000-0000-000000000000"
     }
   }
 
@@ -419,13 +372,6 @@ run "plan_pipeline_status_dashboard" {
     target = data.aws_caller_identity.current
     values = {
       account_id = "123456789012"
-    }
-  }
-
-  override_data {
-    target = data.aws_codestarconnections_connection.gdctb[0]
-    values = {
-      arn = "arn:aws:codeconnections:us-east-1:123456789012:connection/00000000-0000-0000-0000-000000000000"
     }
   }
 
@@ -511,13 +457,6 @@ run "plan_pipeline_status_dashboard_disabled" {
   }
 
   override_data {
-    target = data.aws_codestarconnections_connection.gdctb[0]
-    values = {
-      arn = "arn:aws:codeconnections:us-east-1:123456789012:connection/00000000-0000-0000-0000-000000000000"
-    }
-  }
-
-  override_data {
     target = data.aws_partition.current
     values = {
       partition = "aws"
@@ -558,13 +497,6 @@ run "reject_fractional_status_dashboard_sizes" {
     target = data.aws_caller_identity.current
     values = {
       account_id = "123456789012"
-    }
-  }
-
-  override_data {
-    target = data.aws_codestarconnections_connection.gdctb[0]
-    values = {
-      arn = "arn:aws:codeconnections:us-east-1:123456789012:connection/00000000-0000-0000-0000-000000000000"
     }
   }
 

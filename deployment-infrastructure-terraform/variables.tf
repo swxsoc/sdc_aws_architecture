@@ -28,12 +28,6 @@ variable "hermes_codeconnection_arn" {
   default     = "arn:aws:codestar-connections:us-east-1:351967858401:connection/4296e8d0-c3c9-4470-9d58-b955889ce226"
 }
 
-variable "gdctb_codeconnection_name" {
-  type        = string
-  description = "Name of the existing CodeConnection for the GDC-Trailblazer GitHub organization; empty falls back to the account-level GitHub credential"
-  default     = "swxsoc-connection-gh-gdctb"
-}
-
 variable "mcp_image_enabled_tools" {
   type        = list(string)
   description = "The tools a mission's MCP server image is built with: the build installs only these tools' dependencies. It reaches the build as the MCP_ENABLED_TOOLS variable of each build_<mission>_sdc_aws_mcp_server project (one list for every mission that has one). It must contain every tool in the pipeline root's mcp_server_enabled_tools, and a change takes effect in the next image built, so release a new tag after applying it."

@@ -1,7 +1,7 @@
 # The projects and selected webhooks predate Terraform. These declarative
 # imports adopt them into the dedicated deployment state without recreation.
 # Projects in local.new_codebuild_projects (the base architecture project and
-# the GDCTB projects and triggers) are created, not imported.
+# the demo projects) are created, not imported.
 locals {
   adopted_pipeline_projects = { for name, project in local.codebuild_projects : name => project if !contains(local.new_codebuild_projects, name) }
   adopted_support_projects  = { for name, project in local.support_projects : name => project if !contains(local.new_codebuild_projects, name) }
