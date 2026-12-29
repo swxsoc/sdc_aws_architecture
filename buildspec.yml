@@ -329,7 +329,13 @@ phases:
               TARGET_IMAGE_VAR="af_image_tag=${TAG}"
               ;;
             CONCATING)
-              [ -n "${CF_ECR_REPO}" ] || { echo "TAG was provided for CONCATING, but concating Lambda image resolution is disabled for ${MISSION}"; exit 1; }
+              # The concating and base image builds still push an image for a
+              # mission whose concating Lambda is turned off. That is not a
+              # failed deployment.
+              if [ -z "${CF_ECR_REPO}" ]; then
+                echo "Concating image deployment is turned off in ${WORKSPACE}; image ${TAG} is not deployed"
+                exit 0
+              fi
               TARGET_RESOURCE='aws_lambda_function.aws_sdc_concating_lambda_function[0]'
               TARGET_IMAGE_VAR="cf_image_tag=${TAG}"
               ;;

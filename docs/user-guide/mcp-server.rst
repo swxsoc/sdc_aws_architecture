@@ -431,17 +431,16 @@ live functions so that the plan leaves those functions alone:
    PF=$(deployed_tag padre_sdc_aws_processing_lambda_function)
    SF=$(deployed_tag padre_sdc_aws_sorting_lambda_function)
    AF=$(deployed_tag padre_sdc_aws_artifacts_lambda_function)
-   CF=$(deployed_tag padre_sdc_aws_concating_lambda_function)
-   echo "$PF $SF $AF $CF"
+   echo "$PF $SF $AF"
 
-Success: four tags, none of them ``latest`` or empty. Then plan to a file,
+Success: three tags, none of them ``latest`` or empty. Then plan to a file,
 read it, and apply that file:
 
 .. code-block:: bash
 
    terraform plan -input=false -var-file=padre.tfvars \
      -var pf_image_tag="$PF" -var sf_image_tag="$SF" \
-     -var af_image_tag="$AF" -var cf_image_tag="$CF" \
+     -var af_image_tag="$AF" \
      -out=/tmp/prod-padre-mcp.tfplan
    terraform apply /tmp/prod-padre-mcp.tfplan
 
@@ -658,8 +657,8 @@ Done by a maintainer of this repository, then the operator.
    not enabled and deploys nothing, and a later apply from ``main`` would plan
    to remove the function.
 
-2. Apply from ``main`` with the tag from step 6. ``PF``, ``SF``, ``AF`` and
-   ``CF`` are set as in step 3:
+2. Apply from ``main`` with the tag from step 6. ``PF``, ``SF`` and ``AF``
+   are set as in step 3:
 
    .. code-block:: bash
 
@@ -669,7 +668,7 @@ Done by a maintainer of this repository, then the operator.
       terraform workspace select prod-padre
       terraform plan -input=false -var-file=padre.tfvars \
         -var pf_image_tag="$PF" -var sf_image_tag="$SF" \
-        -var af_image_tag="$AF" -var cf_image_tag="$CF" \
+        -var af_image_tag="$AF" \
         -var mcp_image_tag=v1.0.0 \
         -out=/tmp/prod-padre-mcp.tfplan
       terraform apply /tmp/prod-padre-mcp.tfplan
@@ -1046,7 +1045,6 @@ To switch to ``dev-metatracker``, in this order:
         -var pf_image_tag="$(deployed_tag dev-padre_sdc_aws_processing_lambda_function)" \
         -var sf_image_tag="$(deployed_tag dev-padre_sdc_aws_sorting_lambda_function)" \
         -var af_image_tag="$(deployed_tag dev-padre_sdc_aws_artifacts_lambda_function)" \
-        -var cf_image_tag="$(deployed_tag dev-padre_sdc_aws_concating_lambda_function)" \
         -out=/tmp/dev-padre-mcp.tfplan
       terraform apply /tmp/dev-padre-mcp.tfplan
 
@@ -1176,7 +1174,8 @@ All four are kept for 90 days. To see only failed requests:
      --since 1h | grep -E '"status":"(4|5)'
 
 There is **no alarm** on the MCP server. The pipeline health alarms cover the
-sorting, processing, artifacts and concating functions only. The metrics to
+sorting, processing and artifacts functions only (and concating, in a mission
+that runs it). The metrics to
 look at by hand are ``Errors``, ``Throttles``, ``Duration`` and
 ``ConcurrentExecutions`` of the function in the ``AWS/Lambda`` namespace, and
 ``4xx``, ``5xx``, ``Count`` and ``Latency`` of the API in ``AWS/ApiGateway``.

@@ -85,7 +85,8 @@ Lambda image jobs must pass an immutable ``TAG`` and the ``LAMBDA_PIPELINE``:
 mission workspace, ``EXECUTOR`` or ``ALERT`` for the base root. ``MCP`` deploys
 a mission's MCP server function, which exists only in a production workspace
 with ``enable_mcp_server`` and ``enable_mcp_lambda`` on; anywhere else the job
-says so and ends without deploying (see :ref:`mcp-server`).
+says so and ends without deploying (see :ref:`mcp-server`). ``CONCATING`` does
+the same where the concating Lambda is turned off.
 Mission image jobs must also pass an explicit ``CDK_ENVIRONMENT`` of
 ``DEVELOPMENT`` or ``PRODUCTION``; executor and alert jobs always use the base
 ``default`` workspace and need no environment override. CodeBuild creates a
