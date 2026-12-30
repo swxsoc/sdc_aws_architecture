@@ -303,7 +303,7 @@ MISSION_NAMES = {
     "padre": "PADRE",
     "hermes": "HERMES",
     "impax": "iMPAX",
-    "gdctb": "GDC-Trailblazer",
+    "gdc": "GDC",
     "swxsoc-pipeline": "SWxSOC Pipeline",
     "demo": "Demo",
 }

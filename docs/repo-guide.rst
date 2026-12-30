@@ -16,9 +16,9 @@ There are three Terraform entry points:
 
 * **Base infrastructure** (`base-infrastructure-terraform/`): shared resources used across missions, including the executor and alert Lambdas.
 * **Pipeline infrastructure** (`pipeline-infrastructure-terraform/`): mission-specific resources (S3 buckets, ECR repos, Timestream, RDS, Lambdas, SNS/SQS, IAM, etc.).
-* **Deployment infrastructure** (`deployment-infrastructure-terraform/`): all 53 CodeBuild projects (image builds, architecture deployments, dependency rebuild triggers, reprocessing, and the demo smoke test), their service roles, policies, webhooks, log groups, and imports for the legacy manually managed fleet.
+* **Deployment infrastructure** (`deployment-infrastructure-terraform/`): all 57 CodeBuild projects (image builds, architecture deployments, dependency rebuild triggers, reprocessing, and the demo smoke test), their service roles, policies, webhooks, log groups, and imports for the legacy manually managed fleet.
 
-Each mission is configured using a tfvars file (for example, `padre.tfvars`, `hermes.tfvars`, `impax.tfvars`, `gdctb.tfvars`, `demo.tfvars`) and a workspace per environment (for example, `dev-<mission>` and `prod-<mission>`).
+Each mission is configured using a tfvars file (for example, `padre.tfvars`, `hermes.tfvars`, `impax.tfvars`, `gdc.tfvars`, `demo.tfvars`) and a workspace per environment (for example, `dev-<mission>` and `prod-<mission>`).
 One matching entry in ``deployment-infrastructure-terraform/codebuild.tf``
 generates the mission's base-image, architecture, and enabled Lambda projects.
 The ``demo`` mission is a lightweight copy of that shape (craft plus one

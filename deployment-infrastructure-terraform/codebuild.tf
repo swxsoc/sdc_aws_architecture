@@ -13,6 +13,10 @@ locals {
       base_repository_url = "https://github.com/swxsoc/swxsoc_pipeline_sdc_aws_base_docker_image"
       lambda_components   = toset(["processing", "sorting", "artifacts"])
     }
+    gdc = {
+      base_repository_url = "https://github.com/Geospace-Dynamics-Constellation/sdc_aws_base_docker_image"
+      lambda_components   = toset(["processing", "sorting", "artifacts", "concating"])
+    }
     hermes = {
       base_repository_url = "https://github.com/HERMES-SOC/sdc_aws_base_docker_image.git"
       lambda_components   = toset(["processing", "sorting", "artifacts"])
@@ -53,10 +57,13 @@ locals {
   # its source repository, not the mission it builds for. Webhook creation and
   # commit status reporting fail when the two disagree. An organization with no
   # connection (iMPAXSat) keeps the account-level GitHub credential.
+  gdc_codeconnection_arn = try(data.aws_codestarconnections_connection.gdc[0].arn, "")
+
   github_org_connections = {
-    "HERMES-SOC" = var.hermes_codeconnection_arn
-    "PADRESat"   = var.padre_codeconnection_arn
-    "swxsoc"     = var.shared_codeconnection_arn
+    "Geospace-Dynamics-Constellation" = local.gdc_codeconnection_arn
+    "HERMES-SOC"                      = var.hermes_codeconnection_arn
+    "PADRESat"                        = var.padre_codeconnection_arn
+    "swxsoc"                          = var.shared_codeconnection_arn
   }
 
   lambda_components = {
@@ -232,6 +239,12 @@ locals {
     build_swxsoc_pipeline_sdc_aws_processing_lambda     = "codebuild-build_swxsoc_pipeline_sdc_aws_processing_lambda-sr"
     build_swxsoc_pipeline_sdc_aws_sorting_lambda        = "codebuild-build_swxsoc_pipeline_sdc_aws_sorting_lambda-sr"
     padre-reprocessing-requests                         = "codebuild-padre-reprocessing-pipeline-service-role"
+    trigger_rebuild_gdc_cape_eea                        = "codebuild-trigger_rebuild-service-role"
+    trigger_rebuild_gdc_craft                           = "codebuild-trigger_rebuild-service-role"
+    trigger_rebuild_gdc_mosaic                          = "codebuild-trigger_rebuild-service-role"
+    trigger_rebuild_gdc_nemisis                         = "codebuild-trigger_rebuild-service-role"
+    trigger_rebuild_gdc_spp                             = "codebuild-trigger_rebuild-service-role"
+    trigger_rebuild_gdc_tps                             = "codebuild-trigger_rebuild-service-role"
     trigger_rebuild_hermes_core                         = "codebuild-trigger_rebuild-service-role"
     trigger_rebuild_hermes_eea                          = "codebuild-trigger_rebuild-service-role"
     trigger_rebuild_hermes_merit                        = "codebuild-trigger_rebuild-service-role"
@@ -247,9 +260,10 @@ locals {
     trigger_rebuild_swxsoc_reach                        = "codebuild-trigger_rebuild-service-role"
   }
 
-  # Demo was created entirely by this root, so every one of its projects gets a
-  # role of its own, named like the base architecture role. So does a project
-  # added to a live mission after its adoption, such as the PADRE MCP server.
+  # GDC was the first mission created entirely by this root and demo is the
+  # second, so every one of their projects gets a role of its own, named like
+  # the base architecture role. So does a project added to a live mission
+  # after its adoption, such as the PADRE MCP server.
   new_service_roles = {
     build_demo_sdc_aws_artifact_lambda       = "swxsoc-codebuild-demo-artifact-lambda"
     build_demo_sdc_aws_base_docker_image     = "swxsoc-codebuild-demo-base-docker-image"
@@ -257,6 +271,12 @@ locals {
     build_demo_sdc_aws_processing_lambda     = "swxsoc-codebuild-demo-processing-lambda"
     build_demo_sdc_aws_sorting_lambda        = "swxsoc-codebuild-demo-sorting-lambda"
     demo-smoke-test                          = "swxsoc-codebuild-demo-smoke-test"
+    build_gdc_sdc_aws_artifact_lambda        = "swxsoc-codebuild-gdc-artifact-lambda"
+    build_gdc_sdc_aws_base_docker_image      = "swxsoc-codebuild-gdc-base-docker-image"
+    build_gdc_sdc_aws_concating_lambda       = "swxsoc-codebuild-gdc-concating-lambda"
+    build_gdc_sdc_aws_pipeline_architecture  = "swxsoc-codebuild-gdc-pipeline-architecture"
+    build_gdc_sdc_aws_processing_lambda      = "swxsoc-codebuild-gdc-processing-lambda"
+    build_gdc_sdc_aws_sorting_lambda         = "swxsoc-codebuild-gdc-sorting-lambda"
     build_padre_sdc_aws_mcp_server           = "swxsoc-codebuild-padre-mcp-server"
     build_swxsoc_sdc_aws_base_architecture   = "swxsoc-codebuild-swxsoc-base-architecture"
   }
@@ -301,9 +321,21 @@ locals {
     "build_demo_sdc_aws_pipeline_architecture",
     "build_demo_sdc_aws_processing_lambda",
     "build_demo_sdc_aws_sorting_lambda",
+    "build_gdc_sdc_aws_artifact_lambda",
+    "build_gdc_sdc_aws_base_docker_image",
+    "build_gdc_sdc_aws_concating_lambda",
+    "build_gdc_sdc_aws_pipeline_architecture",
+    "build_gdc_sdc_aws_processing_lambda",
+    "build_gdc_sdc_aws_sorting_lambda",
     "build_padre_sdc_aws_mcp_server",
     "build_swxsoc_sdc_aws_base_architecture",
     "demo-smoke-test",
+    "trigger_rebuild_gdc_cape_eea",
+    "trigger_rebuild_gdc_craft",
+    "trigger_rebuild_gdc_mosaic",
+    "trigger_rebuild_gdc_nemisis",
+    "trigger_rebuild_gdc_spp",
+    "trigger_rebuild_gdc_tps",
     "trigger_rebuild_impax_craft",
     "trigger_rebuild_impax_iaxis",
     "trigger_rebuild_impax_ifire",
@@ -332,6 +364,42 @@ locals {
   ])
 
   dependency_trigger_projects = {
+    trigger_rebuild_gdc_cape_eea = {
+      mission        = "gdc"
+      repository_url = "https://github.com/Geospace-Dynamics-Constellation/gdc_cape_eea"
+      connection_arn = local.gdc_codeconnection_arn
+      targets        = ["build_gdc_sdc_aws_base_docker_image"]
+    }
+    trigger_rebuild_gdc_craft = {
+      mission        = "gdc"
+      repository_url = "https://github.com/Geospace-Dynamics-Constellation/gdc_craft"
+      connection_arn = local.gdc_codeconnection_arn
+      targets        = ["build_gdc_sdc_aws_base_docker_image"]
+    }
+    trigger_rebuild_gdc_mosaic = {
+      mission        = "gdc"
+      repository_url = "https://github.com/Geospace-Dynamics-Constellation/gdc_mosaic"
+      connection_arn = local.gdc_codeconnection_arn
+      targets        = ["build_gdc_sdc_aws_base_docker_image"]
+    }
+    trigger_rebuild_gdc_nemisis = {
+      mission        = "gdc"
+      repository_url = "https://github.com/Geospace-Dynamics-Constellation/gdc_nemisis"
+      connection_arn = local.gdc_codeconnection_arn
+      targets        = ["build_gdc_sdc_aws_base_docker_image"]
+    }
+    trigger_rebuild_gdc_spp = {
+      mission        = "gdc"
+      repository_url = "https://github.com/Geospace-Dynamics-Constellation/gdc_spp"
+      connection_arn = local.gdc_codeconnection_arn
+      targets        = ["build_gdc_sdc_aws_base_docker_image"]
+    }
+    trigger_rebuild_gdc_tps = {
+      mission        = "gdc"
+      repository_url = "https://github.com/Geospace-Dynamics-Constellation/gdc_tps"
+      connection_arn = local.gdc_codeconnection_arn
+      targets        = ["build_gdc_sdc_aws_base_docker_image"]
+    }
     trigger_rebuild_hermes_core = {
       mission        = "hermes"
       repository_url = "https://github.com/HERMES-SOC/hermes_core"
@@ -407,6 +475,7 @@ locals {
       connection_arn = var.shared_codeconnection_arn
       targets = [
         "build_demo_sdc_aws_base_docker_image",
+        "build_gdc_sdc_aws_base_docker_image",
         "build_hermes_sdc_aws_base_docker_image",
         "build_impax_sdc_aws_base_docker_image",
         "build_padre_sdc_aws_base_docker_image",
