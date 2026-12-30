@@ -1073,6 +1073,16 @@ To switch to ``dev-metatracker``, in this order:
    later, read-only transactions, a 15 second statement timeout and at most
    5 connections, like the time-series role.
 
+   A session can turn the read-only default off for itself, so what keeps
+   the role from writing is that it holds no right to. A database created
+   before PostgreSQL 15 lets every role create objects in its ``public``
+   schema, and keeps doing so after an upgrade, so the script also runs
+   ``REVOKE CREATE ON SCHEMA public FROM PUBLIC``. The schema's owner, which
+   is the role the pipeline connects as, keeps that right; any other role
+   that relied on it needs its own grant. The script ends with an error, and
+   not with the line above, if the role could still create or change
+   anything.
+
 4. Apply the function in ``prod-padre`` from ``main``, with the plan from
    step 7 and the tag that is deployed now as ``mcp_image_tag``. For this
    change the plan changes the function in place and nothing else. A release
