@@ -12,12 +12,12 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
-    - uses: hashicorp/setup-terraform@v3
+    - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
       with:
         terraform_version: 1.14.4
-    - uses: terraform-linters/setup-tflint@v4
+    - uses: terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6 # v4.1.1
       with:
-        tflint_version: latest
+        tflint_version: v0.66.0
     - uses: actions/setup-python@v5
       with:
         python-version: "3.12"
@@ -44,7 +44,12 @@ jobs:
         python -m pip install ruff
     - name: Ruff format
       run: |
-        ruff format --check --diff docs
+        ruff format --check --diff docs scripts pipeline-infrastructure-terraform/lambda deployment-infrastructure-terraform/lambda
     - name: Ruff lint
       run: |
-        ruff check docs
+        ruff check docs scripts pipeline-infrastructure-terraform/lambda deployment-infrastructure-terraform/lambda
+    - name: Lambda unit tests
+      run: |
+        python -m unittest discover -s pipeline-infrastructure-terraform/lambda/reconciliation -p 'test_*.py'
+        python -m unittest discover -s pipeline-infrastructure-terraform/lambda/alert_notifier -p 'test_*.py'
+        python -m unittest discover -s deployment-infrastructure-terraform/lambda/status_widget -p 'test_*.py'

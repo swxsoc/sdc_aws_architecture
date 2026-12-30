@@ -156,6 +156,14 @@ resource "aws_secretsmanager_secret_version" "secret" {
 #   name = local.is_production ? "${var.mission_name}_database" : "dev_${var.mission_name}_database"
 # }
 
+# Operator access to RDS is granted through a customer-managed prefix list
+# that is maintained outside Terraform. Terraform only references the list by
+# name; its entries (and their descriptions) live in the AWS account.
+data "aws_ec2_managed_prefix_list" "rds_operators" {
+  count = var.rds_operator_prefix_list_name == "" ? 0 : 1
+  name  = var.rds_operator_prefix_list_name
+}
+
 resource "aws_security_group" "rds_sg" {
   vpc_id = data.aws_vpc.default.id
 
@@ -174,6 +182,30 @@ resource "aws_security_group" "rds_sg" {
       to_port     = 5432
       protocol    = "tcp"
       cidr_blocks = var.rds_ingress_cidr_blocks
+    }
+  }
+
+  dynamic "ingress" {
+    for_each = data.aws_ec2_managed_prefix_list.rds_operators
+    content {
+      description     = "Operator access via the ${ingress.value.name} prefix list"
+      from_port       = 5432
+      to_port         = 5432
+      protocol        = "tcp"
+      prefix_list_ids = [ingress.value.id]
+    }
+  }
+
+  # The mission's MCP server function, when the server reads this workspace's
+  # MetaTracker database (metatracker_readonly.tf). Development only.
+  dynamic "ingress" {
+    for_each = local.metatracker_mcp_security_group_ids
+    content {
+      description     = "MCP server function"
+      from_port       = 5432
+      to_port         = 5432
+      protocol        = "tcp"
+      security_groups = [ingress.value]
     }
   }
 
@@ -198,8 +230,10 @@ resource "aws_db_instance" "rds_instance" {
   username = "cdftracker_user"
   password = random_password.password.result
 
-  parameter_group_name = "default.postgres14"
-  skip_final_snapshot  = true
+  # No parameter group is named here, so each instance uses the default group
+  # of whatever major version it is running. A pinned default.postgres14 would
+  # be refused by an instance that has been upgraded.
+  skip_final_snapshot = true
 
   multi_az                   = false
   publicly_accessible        = true
@@ -221,7 +255,7 @@ resource "aws_db_instance" "rds_instance" {
   # deterministic name above.
   lifecycle {
     ignore_changes = [
-      engine_version, # Ignore changes to the engine version
+      engine_version, # Upgrades are done outside Terraform; the variable only sets a new instance's version
       instance_class, # Ignore changes to the instance class
       identifier,     # Keep each live database's generated identifier
     ]
@@ -259,17 +293,41 @@ resource "aws_s3_bucket_notification" "pf_bucket_notification" {
 
   bucket = aws_s3_bucket.sdc_buckets[local.instrument_bucket_names[count.index]].id
 
+  # The trailing slash keeps one level from being a prefix of another (l1 and
+  # l1c): S3 rejects overlapping prefixes for the same event type. Objects are
+  # stored under <level>/, the same prefix the reconciliation Lambda checks.
   dynamic "topic" {
     for_each = local.data_levels
     content {
       topic_arn     = aws_sns_topic.sns_topics[local.instrument_bucket_names[count.index]].arn
       events        = ["s3:ObjectCreated:*"]
-      filter_prefix = local.data_levels[topic.key]
+      filter_prefix = "${topic.value}/"
     }
   }
 
   # Add a dependency on the necessary IAM permissions
   depends_on = [aws_lambda_permission.pf_allow_instrument_buckets]
+}
+
+locals {
+  # The processing Lambda uploads its products next to its inputs, so every
+  # product is announced on the same topic and comes straight back to it. An
+  # image product (the .png quicklooks) is not an input any instrument package
+  # accepts: each one cost an invocation and left a failed status row. The
+  # filter reads the S3 event in the message body and passes every record
+  # whose key does not end in the ignored suffix. Only this subscription is
+  # filtered; the artifacts Lambda and the instrument queue still see every
+  # object. A message without Records (the s3:TestEvent S3 sends when a
+  # notification is configured) does not match and is dropped as well.
+  processing_trigger_filter = var.processing_trigger_ignored_suffix == "" ? null : jsonencode({
+    Records = {
+      s3 = {
+        object = {
+          key = [{ "anything-but" = { suffix = var.processing_trigger_ignored_suffix } }]
+        }
+      }
+    }
+  })
 }
 
 // Invoke Processing Lambda from SNS
@@ -279,6 +337,9 @@ resource "aws_sns_topic_subscription" "pf_sns_topic_subscription" {
   topic_arn = aws_sns_topic.sns_topics[each.key].arn
   protocol  = "lambda"
   endpoint  = aws_lambda_function.aws_sdc_processing_lambda_function[0].arn
+
+  filter_policy       = local.processing_trigger_filter
+  filter_policy_scope = local.processing_trigger_filter == null ? null : "MessageBody"
 
   depends_on = [aws_lambda_permission.pf_allow_sns_topic]
 }

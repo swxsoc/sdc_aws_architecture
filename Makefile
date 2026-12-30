@@ -25,7 +25,13 @@ endef
 help:
 	@$(SPHINXBUILD) -M help "$(SOURCEDIR)" "$(BUILDDIR)" $(SPHINXOPTS) $(O)
 
-.PHONY: help Makefile tf-fmt tf-fmt-check tf-validate-base tf-validate-pipeline tf-validate-deployment tf-test-base tf-test-pipeline tf-test-deployment tf-smoke tf-init-base tf-plan-base tf-apply-base tf-workspace tf-init-pipeline tf-plan-pipeline tf-apply-pipeline tf-init-deployment tf-plan-deployment tf-apply-deployment
+.PHONY: help Makefile lambda-test tf-fmt tf-fmt-check tf-validate-base tf-validate-pipeline tf-validate-deployment tf-test-base tf-test-pipeline tf-test-deployment tf-smoke tf-init-base tf-plan-base tf-apply-base tf-workspace tf-init-pipeline tf-plan-pipeline tf-apply-pipeline tf-init-deployment tf-plan-deployment tf-apply-deployment
+
+# Unit tests for the Python Lambdas the pipeline and deployment roots package
+lambda-test:
+	@python3 -m unittest discover -s "$(TF_PIPELINE_DIR)/lambda/reconciliation" -p 'test_*.py'
+	@python3 -m unittest discover -s "$(TF_PIPELINE_DIR)/lambda/alert_notifier" -p 'test_*.py'
+	@python3 -m unittest discover -s "$(TF_DEPLOYMENT_DIR)/lambda/status_widget" -p 'test_*.py'
 
 # Terraform targets
 tf-fmt:
@@ -35,27 +41,27 @@ tf-fmt-check:
 	terraform fmt -check -recursive
 
 tf-validate-base:
-	@cd "$(TF_BASE_DIR)" && terraform init -backend=false -input=false && terraform validate
+	@cd "$(TF_BASE_DIR)" && terraform init -backend=false -input=false -lockfile=readonly && terraform validate
 
 tf-validate-pipeline:
-	@cd "$(TF_PIPELINE_DIR)" && terraform init -backend=false -input=false && terraform validate
+	@cd "$(TF_PIPELINE_DIR)" && terraform init -backend=false -input=false -lockfile=readonly && terraform validate
 
 tf-validate-deployment:
-	@cd "$(TF_DEPLOYMENT_DIR)" && terraform init -backend=false -input=false && terraform validate
+	@cd "$(TF_DEPLOYMENT_DIR)" && terraform init -backend=false -input=false -lockfile=readonly && terraform validate
 
 tf-test-base:
-	@cd "$(TF_BASE_DIR)" && terraform init -backend=false -input=false && TF_WORKSPACE=default TF_CLI_ARGS_init="-backend=false -input=false" terraform test
+	@cd "$(TF_BASE_DIR)" && terraform init -backend=false -input=false -lockfile=readonly && TF_WORKSPACE=default TF_CLI_ARGS_init="-backend=false -input=false" terraform test
 
 tf-test-pipeline:
-	@cd "$(TF_PIPELINE_DIR)" && terraform init -backend=false -input=false && TF_WORKSPACE=dev-test TF_CLI_ARGS_init="-backend=false -input=false" terraform test -filter=basic.tftest.hcl && TF_WORKSPACE=prod-test TF_CLI_ARGS_init="-backend=false -input=false" terraform test -filter=production.tftest.hcl
+	@cd "$(TF_PIPELINE_DIR)" && terraform init -backend=false -input=false -lockfile=readonly && TF_WORKSPACE=dev-test TF_CLI_ARGS_init="-backend=false -input=false" terraform test -filter=basic.tftest.hcl && TF_WORKSPACE=prod-test TF_CLI_ARGS_init="-backend=false -input=false" terraform test -filter=production.tftest.hcl && TF_WORKSPACE=dev-demo TF_CLI_ARGS_init="-backend=false -input=false" terraform test -filter=demo.tftest.hcl -var-file=demo.tfvars
 
 tf-test-deployment:
-	@cd "$(TF_DEPLOYMENT_DIR)" && terraform init -backend=false -input=false && TF_CLI_ARGS_init="-backend=false -input=false" terraform test
+	@cd "$(TF_DEPLOYMENT_DIR)" && terraform init -backend=false -input=false -lockfile=readonly && TF_CLI_ARGS_init="-backend=false -input=false" terraform test
 
 tf-smoke: tf-fmt-check tf-validate-base tf-validate-pipeline tf-validate-deployment tf-test-base tf-test-pipeline tf-test-deployment
 
 tf-init-base:
-	@cd "$(TF_BASE_DIR)" && terraform init -input=false
+	@cd "$(TF_BASE_DIR)" && terraform init -input=false -lockfile=readonly
 
 tf-plan-base:
 	@cd "$(TF_BASE_DIR)" && terraform plan -input=false
@@ -69,7 +75,7 @@ tf-workspace:
 
 tf-init-pipeline:
 	$(call require-mission)
-	@cd "$(TF_PIPELINE_DIR)" && terraform init -reconfigure -input=false
+	@cd "$(TF_PIPELINE_DIR)" && terraform init -reconfigure -input=false -lockfile=readonly
 	@cd "$(TF_PIPELINE_DIR)" && terraform workspace select "$(WORKSPACE)"
 
 tf-plan-pipeline: tf-init-pipeline
@@ -81,7 +87,7 @@ tf-apply-pipeline: tf-init-pipeline
 	@cd "$(TF_PIPELINE_DIR)" && terraform apply -input=false -var-file="$(TFVARS)"
 
 tf-init-deployment:
-	@cd "$(TF_DEPLOYMENT_DIR)" && terraform init -reconfigure -input=false
+	@cd "$(TF_DEPLOYMENT_DIR)" && terraform init -reconfigure -input=false -lockfile=readonly
 
 tf-plan-deployment: tf-init-deployment
 	@cd "$(TF_DEPLOYMENT_DIR)" && terraform plan -input=false

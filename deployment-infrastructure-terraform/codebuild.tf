@@ -3,6 +3,16 @@ locals {
   # image repository and enabled Lambda components. The standard project,
   # role, policy, webhook, and tags are generated below.
   missions = {
+    # demo is the lightweight end-to-end test mission: it exercises the same
+    # base-image, Lambda-image, and architecture projects as a real mission so
+    # pipeline changes can be tried without touching a live mission. It has no
+    # base image repository of its own: its base project builds the
+    # swxsoc_pipeline base repository with MISSION_NAME=demo, the way every
+    # mission's Lambda projects share the Lambda repositories.
+    demo = {
+      base_repository_url = "https://github.com/swxsoc/swxsoc_pipeline_sdc_aws_base_docker_image"
+      lambda_components   = toset(["processing", "sorting", "artifacts"])
+    }
     hermes = {
       base_repository_url = "https://github.com/HERMES-SOC/sdc_aws_base_docker_image.git"
       lambda_components   = toset(["processing", "sorting", "artifacts"])
@@ -14,6 +24,15 @@ locals {
     padre = {
       base_repository_url = "https://github.com/PADRESat/sdc_aws_base_docker_image.git"
       lambda_components   = toset(["processing", "sorting", "artifacts", "concating"])
+      # The mission's MCP server: its own fork of NASA-MCP-Server, or a
+      # repository compatible with it (the same buildspec.yml release flow
+      # and Lambda Web Adapter image). A mission without this entry gets no
+      # MCP image project. default_branch is the branch the repository
+      # builds from.
+      mcp_server = {
+        repository_url = "https://github.com/PADRESat/NASA-MCP-Server"
+        default_branch = "master"
+      }
     }
     swxsoc_pipeline = {
       base_repository_url = "https://github.com/swxsoc/swxsoc_pipeline_sdc_aws_base_docker_image"
@@ -21,11 +40,19 @@ locals {
     }
   }
 
+  # A development-only mission has a dev-<mission> workspace and no production
+  # one, so none of its production ECR repositories exist. Its image projects
+  # get no release-tag webhook filter (the Lambda repositories are shared, so
+  # a live mission's release tag would otherwise start a production build for
+  # it too), and a dependency trigger rebuilds its base image for DEVELOPMENT
+  # even on a swxsoc release tag.
+  development_only_missions = toset(["demo"])
+
   # Each CodeConnection is bound to one GitHub organization's app
   # installation, so a project's connection follows the organization that owns
   # its source repository, not the mission it builds for. Webhook creation and
   # commit status reporting fail when the two disagree. An organization with no
-  # connection keeps the account-level GitHub credential.
+  # connection (iMPAXSat) keeps the account-level GitHub credential.
   github_org_connections = {
     "HERMES-SOC" = var.hermes_codeconnection_arn
     "PADRESat"   = var.padre_codeconnection_arn
@@ -51,6 +78,31 @@ locals {
       project_suffix = "concating_lambda"
       repository_url = "https://github.com/swxsoc/sdc_aws_concating_lambda"
     }
+  }
+
+  # The MCP server image projects. Unlike the Lambda components above, which
+  # every mission builds from one shared repository, each mission builds its
+  # MCP server from a repository of its own, named in its local.missions
+  # entry.
+  mission_mcp_projects = {
+    for mission_name, mission in local.missions :
+    "build_${mission_name}_sdc_aws_mcp_server" => {
+      name           = "build_${mission_name}_sdc_aws_mcp_server"
+      mission        = mission_name
+      service        = "mcp"
+      kind           = "image"
+      repository_url = mission.mcp_server.repository_url
+      connection_arn = lookup(local.github_org_connections, split("/", mission.mcp_server.repository_url)[3], "")
+    }
+    if can(mission.mcp_server)
+  }
+
+  # Every source repository builds from main except an MCP server repository
+  # whose mission names another branch.
+  project_default_branches = {
+    for mission_name, mission in local.missions :
+    "build_${mission_name}_sdc_aws_mcp_server" => mission.mcp_server.default_branch
+    if can(mission.mcp_server)
   }
 
   mission_lambda_projects = {
@@ -132,6 +184,7 @@ locals {
     local.mission_base_projects,
     local.mission_architecture_projects,
     local.mission_lambda_projects,
+    local.mission_mcp_projects,
     local.executor_project,
     local.alert_project,
     local.base_architecture_project,
@@ -184,14 +237,28 @@ locals {
     trigger_rebuild_hermes_merit                        = "codebuild-trigger_rebuild-service-role"
     trigger_rebuild_hermes_nemisis                      = "codebuild-trigger_rebuild-service-role"
     trigger_rebuild_hermes_spani                        = "codebuild-trigger_rebuild-service-role"
+    trigger_rebuild_impax_iaxis                         = "codebuild-trigger_rebuild-service-role"
+    trigger_rebuild_impax_ifire                         = "codebuild-trigger_rebuild-service-role"
+    trigger_rebuild_impax_craft                         = "codebuild-trigger_rebuild-service-role"
     trigger_rebuild_padre_craft                         = "codebuild-trigger_rebuild-service-role"
     trigger_rebuild_padre_meddea                        = "codebuild-trigger_rebuild-service-role"
     trigger_rebuild_padre_sharp                         = "codebuild-trigger_rebuild-service-role"
     trigger_rebuild_swxsoc                              = "codebuild-trigger_rebuild-service-role"
+    trigger_rebuild_swxsoc_reach                        = "codebuild-trigger_rebuild-service-role"
   }
 
+  # Demo was created entirely by this root, so every one of its projects gets a
+  # role of its own, named like the base architecture role. So does a project
+  # added to a live mission after its adoption, such as the PADRE MCP server.
   new_service_roles = {
-    build_swxsoc_sdc_aws_base_architecture = "swxsoc-codebuild-swxsoc-base-architecture"
+    build_demo_sdc_aws_artifact_lambda       = "swxsoc-codebuild-demo-artifact-lambda"
+    build_demo_sdc_aws_base_docker_image     = "swxsoc-codebuild-demo-base-docker-image"
+    build_demo_sdc_aws_pipeline_architecture = "swxsoc-codebuild-demo-pipeline-architecture"
+    build_demo_sdc_aws_processing_lambda     = "swxsoc-codebuild-demo-processing-lambda"
+    build_demo_sdc_aws_sorting_lambda        = "swxsoc-codebuild-demo-sorting-lambda"
+    demo-smoke-test                          = "swxsoc-codebuild-demo-smoke-test"
+    build_padre_sdc_aws_mcp_server           = "swxsoc-codebuild-padre-mcp-server"
+    build_swxsoc_sdc_aws_base_architecture   = "swxsoc-codebuild-swxsoc-base-architecture"
   }
 
   project_role_name = merge(local.existing_service_roles, local.new_service_roles)
@@ -224,9 +291,23 @@ locals {
   }
 
   # Projects declared here do not exist in the account yet, so the adoption
-  # imports skip them and the first apply creates them.
+  # imports skip them and the first apply creates them. Pipeline and support
+  # projects are both listed here. The demo projects stay listed even after
+  # they exist: the list only decides what is imported, and nothing
+  # pre-existing should ever be adopted under a demo name.
   new_codebuild_projects = toset([
+    "build_demo_sdc_aws_artifact_lambda",
+    "build_demo_sdc_aws_base_docker_image",
+    "build_demo_sdc_aws_pipeline_architecture",
+    "build_demo_sdc_aws_processing_lambda",
+    "build_demo_sdc_aws_sorting_lambda",
+    "build_padre_sdc_aws_mcp_server",
     "build_swxsoc_sdc_aws_base_architecture",
+    "demo-smoke-test",
+    "trigger_rebuild_impax_craft",
+    "trigger_rebuild_impax_iaxis",
+    "trigger_rebuild_impax_ifire",
+    "trigger_rebuild_swxsoc_reach",
   ])
 
   existing_image_webhooks = toset([
@@ -281,6 +362,27 @@ locals {
       connection_arn = var.hermes_codeconnection_arn
       targets        = ["build_hermes_sdc_aws_base_docker_image"]
     }
+    # The iMPAXSat organization has no CodeConnection, so the IMPAX triggers
+    # keep the account-level GitHub credential, like the IMPAX base image
+    # project. The shared SWxSOC connection cannot reach iMPAXSat repositories.
+    trigger_rebuild_impax_iaxis = {
+      mission        = "impax"
+      repository_url = "https://github.com/IMPAXSat/impax_iaxis"
+      connection_arn = ""
+      targets        = ["build_impax_sdc_aws_base_docker_image"]
+    }
+    trigger_rebuild_impax_ifire = {
+      mission        = "impax"
+      repository_url = "https://github.com/IMPAXSat/impax_ifire"
+      connection_arn = ""
+      targets        = ["build_impax_sdc_aws_base_docker_image"]
+    }
+    trigger_rebuild_impax_craft = {
+      mission        = "impax"
+      repository_url = "https://github.com/IMPAXSat/impax_craft"
+      connection_arn = ""
+      targets        = ["build_impax_sdc_aws_base_docker_image"]
+    }
     trigger_rebuild_padre_craft = {
       mission        = "padre"
       repository_url = "https://github.com/PADRESat/padre_craft"
@@ -304,11 +406,18 @@ locals {
       repository_url = "https://github.com/swxsoc/swxsoc"
       connection_arn = var.shared_codeconnection_arn
       targets = [
+        "build_demo_sdc_aws_base_docker_image",
         "build_hermes_sdc_aws_base_docker_image",
         "build_impax_sdc_aws_base_docker_image",
         "build_padre_sdc_aws_base_docker_image",
         "build_swxsoc_pipeline_sdc_aws_base_docker_image",
       ]
+    }
+    trigger_rebuild_swxsoc_reach = {
+      mission        = "swxsoc"
+      repository_url = "https://github.com/swxsoc/swxsoc_reach"
+      connection_arn = var.shared_codeconnection_arn
+      targets        = ["build_swxsoc_pipeline_sdc_aws_base_docker_image"]
     }
   }
 
@@ -325,7 +434,12 @@ locals {
     project_name => templatefile("${path.module}/buildspecs/dependency-trigger.yml.tftpl", {
       mission                = project.mission
       start_deadline_minutes = local.dependency_trigger_start_deadline_minutes
-      targets                = join("\n", [for target in project.targets : "start_target_build \"${target}\""])
+      targets = join("\n", [
+        for target in project.targets :
+        contains(local.development_only_missions, try(local.mission_base_projects[target].mission, ""))
+        ? "start_target_build \"${target}\" DEVELOPMENT"
+        : "start_target_build \"${target}\""
+      ])
     })
   }
 
@@ -365,6 +479,7 @@ locals {
         targets = []
       }
     },
+    local.demo_smoke_test_support_projects,
   )
 
   existing_support_webhooks = toset([
@@ -406,6 +521,7 @@ locals {
     "build_hermes_sdc_aws_sorting_lambda",
     "build_impax_sdc_aws_artifact_lambda",
     "build_impax_sdc_aws_base_docker_image",
+    "build_impax_sdc_aws_pipeline_architecture",
     "build_impax_sdc_aws_processing_lambda",
     "build_impax_sdc_aws_sorting_lambda",
     "build_padre_sdc_aws_artifact_lambda",
@@ -550,6 +666,12 @@ resource "aws_iam_role_policy" "codebuild" {
           Sid    = "TerraformManagedServices"
           Effect = "Allow"
           Action = [
+            # apigateway covers the MCP server's HTTP API (apigatewayv2). The
+            # acm and route53 actions are the ones its optional custom domain
+            # and alias record need; certificates and zones are not managed.
+            "acm:DescribeCertificate",
+            "acm:ListCertificates",
+            "apigateway:*",
             "application-autoscaling:*",
             "cloudwatch:*",
             "ec2:*",
@@ -561,6 +683,10 @@ resource "aws_iam_role_policy" "codebuild" {
             "lambda:*",
             "logs:*",
             "rds:*",
+            "route53:ChangeResourceRecordSets",
+            "route53:GetChange",
+            "route53:GetHostedZone",
+            "route53:ListResourceRecordSets",
             "s3:*",
             "secretsmanager:*",
             "sns:*",
@@ -582,6 +708,56 @@ resource "aws_iam_role_policy" "codebuild" {
           Effect   = "Allow"
           Action   = ["codebuild:StartBuild"]
           Resource = [for target in each.value.targets : "arn:${data.aws_partition.current.partition}:codebuild:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:project/${target}"]
+        },
+      ] : [],
+      contains(each.value.kinds, "smoke-test") ? [
+        {
+          Sid      = "SmokeTestListBuckets"
+          Effect   = "Allow"
+          Action   = ["s3:ListBucket"]
+          Resource = [for bucket in local.demo_smoke_test_buckets : "arn:${data.aws_partition.current.partition}:s3:::${bucket}"]
+        },
+        {
+          Sid      = "SmokeTestObjects"
+          Effect   = "Allow"
+          Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+          Resource = [for bucket in local.demo_smoke_test_buckets : "arn:${data.aws_partition.current.partition}:s3:::${bucket}/*"]
+        },
+        {
+          Sid      = "SmokeTestSecrets"
+          Effect   = "Allow"
+          Action   = ["secretsmanager:GetSecretValue"]
+          Resource = ["arn:${data.aws_partition.current.partition}:secretsmanager:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:secret:${local.demo_smoke_test.secret_path_root}/*"]
+        },
+        {
+          Sid      = "SmokeTestTimestreamEndpoints"
+          Effect   = "Allow"
+          Action   = ["timestream:DescribeEndpoints", "timestream:SelectValues"]
+          Resource = ["*"]
+        },
+        {
+          Sid      = "SmokeTestTimestreamQuery"
+          Effect   = "Allow"
+          Action   = ["timestream:Select", "timestream:DescribeTable"]
+          Resource = ["arn:${data.aws_partition.current.partition}:timestream:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:database/${local.demo_smoke_test.timestream_database}/table/${local.demo_smoke_test.timestream_table}"]
+        },
+      ] : [],
+      # Kept apart from the statements above because its Condition gives it a
+      # different object type, which a single conditional cannot unify.
+      contains(each.value.kinds, "smoke-test") ? [
+        {
+          # The RDS secret is encrypted with the demo workspace's own KMS key,
+          # which this root does not know; allow decryption only through
+          # Secrets Manager.
+          Sid      = "SmokeTestSecretKeys"
+          Effect   = "Allow"
+          Action   = ["kms:Decrypt"]
+          Resource = ["*"]
+          Condition = {
+            StringEquals = {
+              "kms:ViaService" = "secretsmanager.${data.aws_region.current.name}.amazonaws.com"
+            }
+          }
         },
       ] : [],
       contains(each.value.kinds, "reprocessing") ? [
@@ -615,7 +791,7 @@ resource "aws_codebuild_project" "pipeline" {
   service_role           = aws_iam_role.codebuild[local.project_role_name[each.key]].arn
   build_timeout          = local.pipeline_build_timeout_minutes
   queued_timeout         = 480
-  source_version         = "main"
+  source_version         = lookup(local.project_default_branches, each.key, "main")
   concurrent_build_limit = 1
 
   artifacts {
@@ -637,6 +813,18 @@ resource "aws_codebuild_project" "pipeline" {
       name  = "MISSION_NAME"
       type  = "PLAINTEXT"
       value = each.value.mission
+    }
+
+    # The tools whose dependencies the MCP server image is built with. It is
+    # set here, not in the console, because this block is managed: a variable
+    # added by hand is removed by the next apply.
+    dynamic "environment_variable" {
+      for_each = each.value.service == "mcp" ? { MCP_ENABLED_TOOLS = join(",", var.mcp_image_enabled_tools) } : {}
+      content {
+        name  = environment_variable.key
+        type  = "PLAINTEXT"
+        value = environment_variable.value
+      }
     }
   }
 
@@ -674,8 +862,12 @@ resource "aws_codebuild_project" "pipeline" {
   }
 }
 
-# Image repositories build on main and release tags. Pull requests also run the
-# guarded buildspec for a CodeBuild status, but the buildspec refuses deployment.
+# Image repositories build on their default branch (main, unless
+# local.project_default_branches says otherwise) and on release tags. Pull
+# requests also run the guarded buildspec for a CodeBuild status, but the
+# buildspec refuses deployment.
+# A development-only mission's projects skip the release-tag filter: a tag
+# would build for PRODUCTION, and the mission has no production repositories.
 resource "aws_codebuild_webhook" "image" {
   for_each = local.image_projects
 
@@ -689,18 +881,21 @@ resource "aws_codebuild_webhook" "image" {
     }
     filter {
       type    = "HEAD_REF"
-      pattern = "^refs/heads/main$"
+      pattern = "^refs/heads/${lookup(local.project_default_branches, each.key, "main")}$"
     }
   }
 
-  filter_group {
-    filter {
-      type    = "EVENT"
-      pattern = "PUSH"
-    }
-    filter {
-      type    = "HEAD_REF"
-      pattern = "^refs/tags/.+"
+  dynamic "filter_group" {
+    for_each = contains(local.development_only_missions, each.value.mission) ? [] : ["release-tags"]
+    content {
+      filter {
+        type    = "EVENT"
+        pattern = "PUSH"
+      }
+      filter {
+        type    = "HEAD_REF"
+        pattern = "^refs/tags/.+"
+      }
     }
   }
 
@@ -711,7 +906,7 @@ resource "aws_codebuild_webhook" "image" {
     }
     filter {
       type    = "BASE_REF"
-      pattern = "^refs/heads/main$"
+      pattern = "^refs/heads/${lookup(local.project_default_branches, each.key, "main")}$"
     }
   }
 }
@@ -787,9 +982,12 @@ resource "aws_codebuild_project" "support" {
     git_clone_depth     = each.value.git_clone_depth
     report_build_status = true
 
-    auth {
-      type     = "CODECONNECTIONS"
-      resource = each.value.connection_arn
+    dynamic "auth" {
+      for_each = each.value.connection_arn == "" ? [] : [each.value.connection_arn]
+      content {
+        type     = "CODECONNECTIONS"
+        resource = auth.value
+      }
     }
   }
 

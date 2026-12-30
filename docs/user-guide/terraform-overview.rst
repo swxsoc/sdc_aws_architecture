@@ -72,7 +72,7 @@ CI runs formatting and lint checks only: `terraform fmt`, `terraform validate` (
 
 The CodeBuild deployment job requires ``MISSION`` (or the legacy
 ``MISSION_NAME``) to be set explicitly, for example ``MISSION=hermes``,
-``MISSION=padre``, or ``MISSION=swxsoc_pipeline``. It selects the existing
+``MISSION=padre``, ``MISSION=gdctb``, ``MISSION=demo``, or ``MISSION=swxsoc_pipeline``. It selects the existing
 ``<env>-<mission>`` workspace, reads the selected mission's Terraform
 variables, and resolves ECR image tags only for enabled Lambda functions that
 are not using an explicit image URI override. ``EXECUTOR`` and ``ALERT``
@@ -80,7 +80,12 @@ image deployments use the base Terraform root and its ``default`` workspace
 instead, and are started by the dedicated
 ``build_swxsoc_sdc_aws_base_architecture`` project.
 
-Lambda image jobs must pass an immutable ``TAG`` and the ``LAMBDA_PIPELINE``.
+Lambda image jobs must pass an immutable ``TAG`` and the ``LAMBDA_PIPELINE``:
+``PROCESSING``, ``SORTING``, ``ARTIFACTS``, ``CONCATING`` or ``MCP`` for a
+mission workspace, ``EXECUTOR`` or ``ALERT`` for the base root. ``MCP`` deploys
+a mission's MCP server function, which exists only in a production workspace
+with ``enable_mcp_server`` and ``enable_mcp_lambda`` on; anywhere else the job
+says so and ends without deploying (see :ref:`mcp-server`).
 Mission image jobs must also pass an explicit ``CDK_ENVIRONMENT`` of
 ``DEVELOPMENT`` or ``PRODUCTION``; executor and alert jobs always use the base
 ``default`` workspace and need no environment override. CodeBuild creates a
@@ -91,7 +96,7 @@ their source and environment.
 
 Manual applies must pass immutable image-tag variables for every enabled
 private-ECR Lambda (``pf_image_tag``, ``sf_image_tag``, ``af_image_tag``,
-``cf_image_tag``, ``ef_image_tag``, or ``alert_image_tag`` as appropriate). Terraform rejects a
+``cf_image_tag``, ``mcp_image_tag``, ``ef_image_tag``, or ``alert_image_tag`` as appropriate). Terraform rejects a
 missing selection or the mutable ``latest`` tag. Review every plan before applying it. The project
 should use a CodeBuild managed Linux image that supports buildspec runtime
 selection for Python 3.12.
@@ -101,7 +106,10 @@ CodeBuild ownership
 
 The deployment root adopts all 33 existing CodeBuild projects through
 declarative ``import`` blocks and adds the dedicated
-``build_swxsoc_sdc_aws_base_architecture`` project, for 34 managed projects.
+``build_swxsoc_sdc_aws_base_architecture`` project, the five ``demo``
+projects, the ``demo-smoke-test`` project, the PADRE MCP server image project
+(``build_padre_sdc_aws_mcp_server``), and the three IMPAX and one REACH
+dependency triggers, for 45 managed projects.
 It standardizes repository buildspecs, current managed images, Docker
 privileged mode for container builds, concurrency, GitHub status reporting,
 explicit 90-day log groups, and cost tags. The 25 existing service roles are
@@ -110,14 +118,24 @@ policy while its legacy policies stay in place until retired separately.
 Architecture webhooks run pull-request validation only. Main and tag events on
 image repositories build the image and explicitly start the matching
 architecture project; the executor and alert images start the base
-architecture project.
+architecture project. The MCP server repository's default branch is
+``master``, and only its release tags push an image and start a deployment.
 
-The nine ``trigger_rebuild_*`` dependency projects and
-``padre-reprocessing-requests`` are managed as support projects with generated
-buildspecs and least-privilege roles. Dependency triggers rebuild their
+The thirteen ``trigger_rebuild_*`` dependency projects,
+``padre-reprocessing-requests``, and ``demo-smoke-test`` are managed as support
+projects with generated buildspecs and least-privilege roles. Dependency triggers rebuild their
 declared mission base images for ``DEVELOPMENT`` on ``main`` pushes and
 ``PRODUCTION`` on release tags, and skip every other branch.
-``trigger_rebuild_swxsoc`` fans out to all four mission base images.
+``trigger_rebuild_swxsoc`` fans out to all six mission base images, the
+``demo`` base image included, so each swxsoc package release is exercised by
+the demo pipeline alongside the live missions. ``demo`` is a development-only
+mission with no ``prod-demo`` workspace, so its base image is rebuilt for
+``DEVELOPMENT`` even on a release tag and its image projects have no
+release-tag webhook filter. ``demo-smoke-test`` runs
+``scripts/demo_smoke_test.py`` from this repository on a weekday schedule
+(Monday to Friday, 13:00 UTC) and on demand: it pushes one synthetic file through the ``dev-demo``
+pipeline and fails unless sorting, processing, Timestream, and Mattermost all
+show it.
 
 The first apply of each root adopts existing resources: the deployment root
 imports projects, webhooks, and log groups; the base root imports the alert
@@ -143,11 +161,16 @@ names are normalized to hyphens. For example:
 * ``swxsoc/dev/impax/processing/grafana``
 * ``swxsoc/prod/swxsoc/executor/udl``
 * ``swxsoc/dev/swxsoc-pipeline/communications/mattermost``
+* ``swxsoc/prod/padre/timeseries/mcp-readonly``
+* ``swxsoc/prod/padre/mcp/service`` and ``swxsoc/prod/padre/mcp/oauth``
 
 Terraform derives managed RDS and Grafana secret names from the selected
 workspace and mission. The optional ``grafana_secret_name`` and
 ``udl_secret_name`` variables are escape hatches for an existing externally
-managed secret; leave them empty to use the convention.
+managed secret; leave them empty to use the convention. A mission's MCP
+server secrets follow it too: Terraform generates the ``mcp/service`` values
+and creates ``mcp/oauth`` empty for an operator to fill (see
+:ref:`mcp-server`).
 
 The checked-in base tfvars temporarily selects the legacy Grafana, UDL, and
 ``gdc_test_kafka`` GCN names so executor and alert image deployments remain
@@ -167,7 +190,7 @@ Mattermost Notifications
 ------------------------
 Set ``comms_platform`` explicitly when a mission's application selects a
 communications backend. PADRE uses ``slack``; HERMES keeps legacy auto-detection;
-iMPAX and SWxSOC Pipeline use ``mattermost``. For Mattermost, also set
+iMPAX, SWxSOC Pipeline, GDCTB, and demo use ``mattermost``. For Mattermost, also set
 ``enable_mattermost = true``. Both Lambdas receive
 ``COMMS_PLATFORM=mattermost`` and the configured ``MATTERMOST_URL``. Terraform
 reads ``MATTERMOST_TOKEN`` and ``MATTERMOST_CHANNEL_ID`` from the mission and
@@ -193,7 +216,9 @@ The mission-first Mattermost secrets for iMPAX and SWxSOC Pipeline
 yet. Until all four are seeded and tagged through an approved migration, the
 ``dev-impax``, ``prod-impax``, ``dev-swxsoc_pipeline``, and
 ``prod-swxsoc_pipeline`` plans fail at the secret data source by design, and
-the live Lambdas keep their current environment variables.
+the live Lambdas keep their current environment variables. The
+``swxsoc/<dev|prod>/gdctb/communications/mattermost`` secrets must likewise
+exist before the first ``dev-gdctb`` and ``prod-gdctb`` plans.
 
 Because Lambda requires the token as an environment variable, Terraform reads
 the secret value during the apply and records it as sensitive data in the

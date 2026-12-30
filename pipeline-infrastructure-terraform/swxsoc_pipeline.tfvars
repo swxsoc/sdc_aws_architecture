@@ -18,7 +18,7 @@ include_craft_instrument = false
 
 # Valid Data Levels
 # This is a list of the valid data levels for the mission
-valid_data_levels = ["raw", "l0", "l1c", "l2", "l3", "ql"]
+valid_data_levels = ["raw", "l0", "l1", "l1c", "l1g", "l1r", "l2", "l2g", "l2r", "l3", "ql"]
 
 # Timestream Database and Table Names for Logs
 # The names of the timestream database and table that will be created to store logs
@@ -93,8 +93,9 @@ lambda_vpc_subnet_ids = ["subnet-0972d4965ef8eb1e8", "subnet-0e24325c69b9a1f74"]
 rds_additional_security_group_ids = ["sg-002dbe7887ac759c5"] # Grafana EC2 webDMZ
 rds_ingress_cidr_blocks           = []
 
-# RDS engine version (must exist in target region)
-rds_engine_version = "14.21"
+# Postgres version a new database is created with. A live database ignores
+# this setting: version upgrades are done outside Terraform.
+rds_engine_version = "17"
 
 # Use mission ECR repositories. CodeBuild supplies immutable image tags; manual
 # plans/applies must pass a tag for every enabled private-ECR Lambda.
