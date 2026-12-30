@@ -305,6 +305,7 @@ phases:
         SF_ECR_REPO=$(tf_value 'var.enable_sorting_lambda && var.sorting_image_uri_override == "" ? format("%s%s", local.environment_short_name, var.sorting_function_private_ecr_name) : ""')
         AF_ECR_REPO=$(tf_value 'var.enable_artifacts_lambda && var.artifacts_image_uri_override == "" ? format("%s%s", local.environment_short_name, var.artifacts_function_private_ecr_name) : ""')
         CF_ECR_REPO=$(tf_value 'var.needs_concating && var.enable_concating_lambda && var.concating_image_uri_override == "" ? format("%s%s", local.environment_short_name, var.concating_function_private_ecr_name) : ""')
+        CF_ENABLED=$(tf_value 'local.enable_concating_lambda')
         # The MCP server function exists only in a production workspace with
         # both of its flags on, so its repository resolves to empty elsewhere.
         MCP_ECR_REPO=$(tf_value 'local.create_mcp_lambda ? format("%s%s", local.environment_short_name, local.mcp_server_ecr_name) : ""')
@@ -329,6 +330,13 @@ phases:
               TARGET_IMAGE_VAR="af_image_tag=${TAG}"
               ;;
             CONCATING)
+              # The concating and base image builds still push an image for a
+              # mission whose concating Lambda is turned off. That is not a
+              # failed deployment.
+              if [ "${CF_ENABLED}" != true ]; then
+                echo "Concating image deployment is turned off in ${WORKSPACE}; image ${TAG} is not deployed"
+                exit 0
+              fi
               [ -n "${CF_ECR_REPO}" ] || { echo "TAG was provided for CONCATING, but concating Lambda image resolution is disabled for ${MISSION}"; exit 1; }
               TARGET_RESOURCE='aws_lambda_function.aws_sdc_concating_lambda_function[0]'
               TARGET_IMAGE_VAR="cf_image_tag=${TAG}"

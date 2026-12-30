@@ -36,6 +36,10 @@ incoming_bucket_name = "padre-swsoc-incoming"
 # This variable controls whether the concating lambda function and related resources will be created
 needs_concating = true
 
+# The concating Lambda is turned off: its container fails on every daily run.
+# The ECR repository is kept. Set this to true to create the Lambda again.
+enable_concating_lambda = false
+
 # S3 Sorting Lambda ECR Repository Name
 # The name of the ECR repository that will be created to store the sorting lambda image
 sorting_function_private_ecr_name = "padre_sdc_aws_sorting_lambda"

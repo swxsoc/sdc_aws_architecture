@@ -219,7 +219,9 @@ pushing an immutable image tag. The downstream build accepts either `MISSION`
 or the legacy `MISSION_NAME`, selects the matching `dev-<mission>` or
 `prod-<mission>` Terraform workspace, and applies the triggering component's
 image tag. `LAMBDA_PIPELINE` must be one of `PROCESSING`, `SORTING`, `ARTIFACTS`,
-`CONCATING`, or `MCP` when `TAG` is supplied. `EXECUTOR` and `ALERT` are also
+`CONCATING`, or `MCP` when `TAG` is supplied. A `CONCATING` or `MCP` image for a
+workspace with that function turned off is not deployed, and the build still
+succeeds. `EXECUTOR` and `ALERT` are also
 supported: they use the base Terraform root and its `default` workspace, and
 the executor and alert image builds invoke the dedicated
 `build_swxsoc_sdc_aws_base_architecture` project rather than a mission
