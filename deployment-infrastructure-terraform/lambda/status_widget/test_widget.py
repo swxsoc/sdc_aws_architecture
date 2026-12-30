@@ -165,7 +165,7 @@ SAMPLE_ALARMS = (
     )
     + workspace_alarms("impax-pipeline-")
     + workspace_alarms(
-        "gdctb-pipeline-",
+        "gdc-pipeline-",
         missing_metatracker_rows={"state": "INSUFFICIENT_DATA"},
         missing_timestream_records={"state": "INSUFFICIENT_DATA"},
         reconciliation_check_errors={"state": "INSUFFICIENT_DATA"},
@@ -211,7 +211,7 @@ SAMPLE_HISTORY = [
 
 # Latest health-check counts per namespace: what GetMetricData returns, as
 # (IncomingObjectsInWindow, ReconciledObjects, MissingMetaTrackerRows,
-# MissingTimestreamRecords, FailedProcessingFiles). GDC-Trailblazer has not
+# MissingTimestreamRecords, FailedProcessingFiles). GDC has not
 # published yet, so it has no entry.
 SAMPLE_COUNTS = {
     "SWxSOC/Pipeline/prod-padre": (142, 140, 0, 0, 2),
@@ -351,7 +351,7 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(found[0].prefix, "dev-padre-pipeline-")
 
     def test_display_names(self):
-        self.assertEqual(widget.Workspace("prod", "gdctb").name, "GDC-Trailblazer")
+        self.assertEqual(widget.Workspace("prod", "gdc").name, "GDC")
         self.assertEqual(
             widget.Workspace("prod", "swxsoc-pipeline").name, "SWxSOC Pipeline"
         )
@@ -426,17 +426,17 @@ class StatusTests(unittest.TestCase):
             [
                 ("HERMES", "outage"),
                 ("PADRE", "issue"),
-                ("GDC-Trailblazer", "available"),
+                ("GDC", "available"),
                 ("iMPAX", "available"),
                 ("SWxSOC Pipeline", "available"),
             ],
         )
-        gdctb = mission(snap, "GDC-Trailblazer")
-        self.assertEqual(stage(gdctb, "landing").status, "nodata")
-        self.assertEqual(stage(gdctb, "reconciliation").status, "nodata")
-        self.assertEqual(stage(gdctb, "processing").status, "available")
+        gdc = mission(snap, "GDC")
+        self.assertEqual(stage(gdc, "landing").status, "nodata")
+        self.assertEqual(stage(gdc, "reconciliation").status, "nodata")
+        self.assertEqual(stage(gdc, "processing").status, "available")
         self.assertEqual(
-            widget.mission_subtitle(gdctb, NOW),
+            widget.mission_subtitle(gdc, NOW),
             "OK · 2 steps with no data yet",
         )
         padre = mission(snap, "PADRE")
@@ -492,7 +492,7 @@ class WordsTests(unittest.TestCase):
         self.assertEqual(
             widget.verdict(snapshot()),
             "HERMES: outage for 8 days. PADRE: issue for 4 h 30 min. "
-            "GDC-Trailblazer, iMPAX and SWxSOC Pipeline: OK.",
+            "GDC, iMPAX and SWxSOC Pipeline: OK.",
         )
         self.assertEqual(widget.verdict(snapshot("dev")), "Demo: OK.")
 
@@ -739,7 +739,7 @@ class CountsTests(unittest.TestCase):
                 "SWxSOC/Pipeline/prod-padre",
                 "SWxSOC/Pipeline/prod-hermes",
                 "SWxSOC/Pipeline/prod-impax",
-                "SWxSOC/Pipeline/prod-gdctb",
+                "SWxSOC/Pipeline/prod-gdc",
                 "SWxSOC/Pipeline/prod-swxsoc-pipeline",
             },
         )
@@ -777,7 +777,7 @@ class CountsTests(unittest.TestCase):
         self.assertEqual(padre.missing, 0)
         self.assertEqual(mission(snap, "iMPAX").counts.missing, 1)
         # Never published: no counts at all, rather than zeros.
-        self.assertIsNone(mission(snap, "GDC-Trailblazer").counts)
+        self.assertIsNone(mission(snap, "GDC").counts)
 
     def test_partial_results_leave_fields_none(self):
         workspace = widget.Workspace("prod", "padre")
@@ -993,7 +993,7 @@ class RenderTests(unittest.TestCase):
             self.assertIn("<h1>Production Pipeline Status</h1>", page)
             self.assertIn(
                 "HERMES: outage for 8 days. PADRE: issue for 4 h 30 min. "
-                "GDC-Trailblazer, iMPAX and SWxSOC Pipeline: OK.",
+                "GDC, iMPAX and SWxSOC Pipeline: OK.",
                 page,
             )
             self.assertIn("Checked Nov 18, 18:40 UTC", page)
@@ -1001,7 +1001,7 @@ class RenderTests(unittest.TestCase):
                 "PADRE",
                 "HERMES",
                 "iMPAX",
-                "GDC-Trailblazer",
+                "GDC",
                 "SWxSOC Pipeline",
             ):
                 self.assertIn(f'<div class="gname">{name}</div>', page)
@@ -1055,8 +1055,8 @@ class RenderTests(unittest.TestCase):
         self.assertIn("Last 24 h: 1 file arrived · 1 checked · 1 missing record", page)
         self.assertIn("3,612 files arrived · 3,612 checked", page)
         # No line for a mission whose health check has not published yet.
-        gdctb = page.index('<div class="gname">GDC-Trailblazer</div>')
-        self.assertNotIn("Last 24 h", page[gdctb : page.index("</summary>", gdctb)])
+        gdc = page.index('<div class="gname">GDC</div>')
+        self.assertNotIn("Last 24 h", page[gdc : page.index("</summary>", gdc)])
         self.assertEqual(page.count('class="gcounts"'), 4)
 
     def test_legend_sits_before_the_first_mission(self):

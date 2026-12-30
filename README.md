@@ -27,7 +27,7 @@ This repository contains Terraform configurations for managing AWS infrastructur
 - Uses separate workspaces for each mission's environments
 - Two workspaces per mission: development (dev) and production (prod)
 - Components:
-  - Mission-specific configurations (`hermes.tfvars`, `padre.tfvars`, `impax.tfvars`, `gdctb.tfvars`, `demo.tfvars`)
+  - Mission-specific configurations (`hermes.tfvars`, `padre.tfvars`, `impax.tfvars`, `gdc.tfvars`, `demo.tfvars`)
   - Lambda functions for artifacts, processing, and sorting
   - Optional production-only extras a mission turns on: a time-series database
     and an MCP server Lambda behind an API Gateway HTTP API (PADRE)
@@ -38,13 +38,13 @@ This repository contains Terraform configurations for managing AWS infrastructur
 - Managed in `deployment-infrastructure-terraform/`
 - Uses a dedicated S3 state key and the default workspace
 - Declaratively imports all 33 live CodeBuild projects and adds one dedicated
-  base-architecture project, the five
-  demo mission projects, the demo smoke test, the PADRE MCP server image
-  project, and the three IMPAX and one REACH dependency triggers, for 45
-  managed projects in total
+  base-architecture project, the twelve GDC (gdc) projects, the
+  five demo mission projects, the demo smoke test, the PADRE MCP server
+  image project, and the three IMPAX and one REACH dependency triggers, for
+  57 managed projects in total
 - Owns their predictable service roles, policies, webhooks, log groups, and tags
 - Generates a mission's standard projects from one entry in `local.missions`
-- Manages the thirteen dependency rebuild triggers, the PADRE reprocessing job,
+- Manages the nineteen dependency rebuild triggers, the PADRE reprocessing job,
   and the demo smoke test as least-privilege support projects with generated
   buildspecs
 
@@ -71,10 +71,27 @@ terraform plan -var-file=<mission>.tfvars
 terraform apply -var-file=<mission>.tfvars
 ```
 
-### gdctb Notes
-- The mission is being renamed to `gdc`. The deployment root no longer has any
-  gdctb CodeBuild project, and `gdctb.tfvars` is kept only to destroy the
-  `dev-gdctb` and `prod-gdctb` workspaces.
+### gdc Notes
+- `gdc.tfvars` is the GDC mission: `mission_name = "gdc"`,
+  `instrument_names` listing craft first (by convention), then cape-eea, mosaic,
+  nemisis, spp and tps, and
+  the four Lambda components including concating, matching the fan-out in the
+  Geospace-Dynamics-Constellation base image buildspec.
+- gdc replaces the former gdctb mission. To stand it up, create the `dev-gdc` and `prod-gdc`
+  workspaces, seed and tag the external
+  `swxsoc/<dev|prod>/gdc/communications/mattermost` secret, then apply with
+  every `enable_*_lambda` flag false so the buckets, topics, queues, ECR
+  repositories, and database are created before any image exists.
+- Apply the deployment root to create the gdc CodeBuild projects, run
+  `build_gdc_sdc_aws_base_docker_image`, and once each Lambda image has been
+  pushed set its `enable_*_lambda` flag to true. Keep
+  `adopt_existing_lambda_log_groups = false` through those applies, which
+  create the log groups; remove it only after every Lambda log group exists in
+  both workspaces, or the plan fails importing a group that is not there.
+- Set `enable_grafana_secret = true` once
+  `swxsoc/<dev|prod>/gdc/processing/grafana` holds the API key for the
+  GDC Grafana instance, which is deployed from the `sdc_aws_grafana`
+  repository alongside the other missions. Its hostname is not decided yet.
 
 ### demo Notes
 
@@ -119,7 +136,7 @@ and develop features without touching a live dev or prod pipeline.
   library. demo is an example of a stock mission, craft and nothing else; a
   real mission also has its science instruments. No legacy mission entry
   changes.
-- Bootstrap order:
+- Bootstrap order, the same as gdc:
   1. Make the companion changes in other repositories, in this order.
      First, and before the deployment root is applied in step 3: demo has no
      base image repository, so `build_demo_sdc_aws_base_docker_image` builds
@@ -336,7 +353,7 @@ server reads the time-series database with
 Communications platforms are explicit per mission: PADRE selects Slack,
 HERMES preserves legacy auto-detection, the existing iMPAX plus SWxSOC
 Pipeline Mattermost environments are adopted through their mission-specific
-external secrets, and GDCTB and demo select Mattermost from the start.
+external secrets, and GDC and demo select Mattermost from the start.
 
 Changing an existing Secrets Manager name creates a replacement because AWS
 does not support renaming secrets. Before applying a naming migration, copy any
@@ -350,8 +367,8 @@ yet. Until all four are seeded and tagged through an approved migration, the
 `dev-impax`, `prod-impax`, `dev-swxsoc_pipeline`, and `prod-swxsoc_pipeline`
 plans fail at the secret data source by design; the live Lambdas keep their
 current environment variables in the meantime. The new
-`swxsoc/<dev|prod>/gdctb/communications/mattermost` secrets must exist before
-the first `dev-gdctb` and `prod-gdctb` plans for the same reason.
+`swxsoc/<dev|prod>/gdc/communications/mattermost` secrets must exist before
+the first `dev-gdc` and `prod-gdc` plans for the same reason.
 
 The base tfvars intentionally pins `grafana-credentials`, `udl-credentials`,
 and `gdc_test_kafka` during the migration, and `hermes.tfvars` and

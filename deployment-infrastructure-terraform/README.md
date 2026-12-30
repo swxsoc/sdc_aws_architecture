@@ -4,28 +4,29 @@ This Terraform root owns the shared image-build, architecture-deployment, and
 support CodeBuild fleet. It has a dedicated S3 backend key, uses native S3
 lockfiles, and does not share state with either mission infrastructure root.
 
-## Managed projects (45)
+## Managed projects (57)
 
 The live account had 33 CodeBuild projects; this root adopts every one of them
-and adds one new base architecture project, the five demo mission projects,
-the demo smoke test, the PADRE MCP server image project, and the three IMPAX
-and one REACH dependency triggers, for 45 managed projects.
+and adds one new base architecture project, the twelve GDC (gdc)
+projects, the five demo mission projects, the demo smoke test, the PADRE
+MCP server image project, and the three IMPAX and one REACH dependency
+triggers, for 57 managed projects.
 
 | Group | Projects | Count |
 | --- | --- | --- |
-| Mission base images | `build_<mission>_sdc_aws_base_docker_image` for demo, hermes, impax, padre, swxsoc_pipeline | 5 |
-| Mission architecture | `build_<mission>_sdc_aws_pipeline_architecture` for the same five missions | 5 |
-| Mission Lambda images | processing, sorting, and artifact projects for every mission, plus PADRE concating | 16 |
+| Mission base images | `build_<mission>_sdc_aws_base_docker_image` for demo, gdc, hermes, impax, padre, swxsoc_pipeline | 6 |
+| Mission architecture | `build_<mission>_sdc_aws_pipeline_architecture` for the same six missions | 6 |
+| Mission Lambda images | processing, sorting, and artifact projects for every mission, plus PADRE and GDC concating | 20 |
 | MCP server image | `build_<mission>_sdc_aws_mcp_server` | 1 |
 | Executor image | `build_aws_sdc_executor_lambda_function` | 1 |
 | Alert image | `build_aws_sdc_alert_lambda_function` | 1 |
 | Base architecture (new) | `build_swxsoc_sdc_aws_base_architecture` | 1 |
-| Dependency rebuild triggers | `trigger_rebuild_hermes_{core,eea,merit,nemisis,spani}`, `trigger_rebuild_impax_{craft,iaxis,ifire}`, `trigger_rebuild_padre_{craft,meddea,sharp}`, `trigger_rebuild_swxsoc`, `trigger_rebuild_swxsoc_reach` | 13 |
+| Dependency rebuild triggers | `trigger_rebuild_gdc_{cape_eea,craft,mosaic,nemisis,spp,tps}`, `trigger_rebuild_hermes_{core,eea,merit,nemisis,spani}`, `trigger_rebuild_impax_{craft,iaxis,ifire}`, `trigger_rebuild_padre_{craft,meddea,sharp}`, `trigger_rebuild_swxsoc`, `trigger_rebuild_swxsoc_reach` | 19 |
 | Reprocessing | `padre-reprocessing-requests` | 1 |
 | Smoke test | `demo-smoke-test` | 1 |
 
-`aws_codebuild_project.pipeline` holds the 30 image and architecture projects
-and `aws_codebuild_project.support` holds the 15 support projects. Every
+`aws_codebuild_project.pipeline` holds the 36 image and architecture projects
+and `aws_codebuild_project.support` holds the 21 support projects. Every
 project gets an explicit `/aws/codebuild/<project>` log group with 90-day
 retention and the uniform `Mission`, `Service`, `Environment=Shared`,
 `Purpose`, `Project`, and `ManagedBy=terraform` tags.
@@ -47,10 +48,11 @@ build loses a permission on the first apply. Retiring those legacy policies is
 a separate change, one role at a time, once builds are verified on the managed
 policy.
 
-`build_swxsoc_sdc_aws_base_architecture`, the five `build_demo_*` projects,
-and `build_padre_sdc_aws_mcp_server` get new roles, because those projects are
-new. The `trigger_rebuild_impax_*` and `trigger_rebuild_swxsoc_reach` triggers
-are new as well, but share the existing trigger role like every other trigger.
+`build_swxsoc_sdc_aws_base_architecture`, the six `build_gdc_*` projects,
+the five `build_demo_*` projects, and `build_padre_sdc_aws_mcp_server` get new
+roles, because those projects are new. The `trigger_rebuild_gdc_*`,
+`trigger_rebuild_impax_*`, and `trigger_rebuild_swxsoc_reach` triggers are
+new as well, but share the existing trigger role like every other trigger.
 
 ### Base architecture handoff
 
@@ -58,7 +60,10 @@ Every architecture project clones this repository from the swxsoc GitHub
 organization, so all of them use the shared SWxSOC connection even when the
 mission's image builds use a mission-specific connection. The iMPAX image
 builds and dependency triggers keep the account-level OAuth credential because
-the iMPAXSat organization has no CodeConnection.
+the iMPAXSat organization has no CodeConnection. The GDC base image build and triggers use
+the Geospace-Dynamics-Constellation connection, which is created in the console and looked up
+by name (`gdc_codeconnection_name`, default `swxsoc-connection-gh-gdc`)
+so its ARN is not stored in the repository.
 
 `build_swxsoc_sdc_aws_base_architecture` is the only project that applies the
 base root. The executor and alert image builds start it with
@@ -71,7 +76,7 @@ their buildspec pull requests only after this project exists.
 
 ### Support projects
 
-The thirteen `trigger_rebuild_*` projects watch a dependency repository and start
+The nineteen `trigger_rebuild_*` projects watch a dependency repository and start
 the declared mission base-image builds. Their generated buildspec
 (`buildspecs/dependency-trigger.yml.tftpl`) classifies the source and maps it
 to an environment:
@@ -146,11 +151,13 @@ while `adopt_existing_codebuild_projects=true` (the default):
 3. the 28 `/aws/codebuild/<project>` log groups that already exist. The
    remaining groups are created: the iMPAX architecture project, the new base
    architecture project, the four `trigger_rebuild_hermes_*` projects that
-   have never run, the five demo projects, the demo smoke test, the PADRE MCP server image project, and the IMPAX and REACH
+   have never run, the twelve GDC projects, the five demo projects, the demo
+   smoke test, the PADRE MCP server image project, and the IMPAX and REACH
    triggers.
 
 Imports also cover the 25 existing service roles. Creates in the same plan
-are the new base architecture project and its role, the five demo projects and their five roles, the demo
+are the new base architecture project and its role, the twelve GDC projects
+and their six roles, the five demo projects and their five roles, the demo
 smoke test and its role, the PADRE MCP server image project with its role and
 image webhook, the IMPAX and REACH triggers, the managed inline policy on
 every role, and the webhooks that do not exist yet. In-place updates switch
@@ -193,8 +200,9 @@ there; an organization with no entry uses the account-level GitHub credential.
 Add each new project to `local.existing_service_roles` if it should adopt a
 role that already exists, or to `local.new_service_roles` to create one. Add
 each new project and trigger to `local.new_codebuild_projects` so the adoption
-imports skip it; demo is the worked example of a mission created entirely by
-this root (it has no concating and no instrument triggers). Add a `local.dependency_trigger_projects` entry for each dependency
+imports skip it; GDC is the worked example of a mission created entirely by
+this root, and demo is the smallest one (no concating, no instrument
+triggers). Add a `local.dependency_trigger_projects` entry for each dependency
 repository that should rebuild the mission base image, with an empty
 `connection_arn` when its organization has no CodeConnection, and add the base
 image to the `trigger_rebuild_swxsoc` targets.
