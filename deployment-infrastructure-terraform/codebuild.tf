@@ -57,13 +57,16 @@ locals {
   # its source repository, not the mission it builds for. Webhook creation and
   # commit status reporting fail when the two disagree. An organization with no
   # connection (iMPAXSat) keeps the account-level GitHub credential.
-  gdc_codeconnection_arn = try(data.aws_codestarconnections_connection.gdc[0].arn, "")
+  shared_codeconnection_arn = try(data.aws_codestarconnections_connection.shared[0].arn, "")
+  padre_codeconnection_arn  = try(data.aws_codestarconnections_connection.padre[0].arn, "")
+  hermes_codeconnection_arn = try(data.aws_codestarconnections_connection.hermes[0].arn, "")
+  gdc_codeconnection_arn    = try(data.aws_codestarconnections_connection.gdc[0].arn, "")
 
   github_org_connections = {
     "Geospace-Dynamics-Constellation" = local.gdc_codeconnection_arn
-    "HERMES-SOC"                      = var.hermes_codeconnection_arn
-    "PADRESat"                        = var.padre_codeconnection_arn
-    "swxsoc"                          = var.shared_codeconnection_arn
+    "HERMES-SOC"                      = local.hermes_codeconnection_arn
+    "PADRESat"                        = local.padre_codeconnection_arn
+    "swxsoc"                          = local.shared_codeconnection_arn
   }
 
   lambda_components = {
@@ -150,7 +153,7 @@ locals {
       service        = "terraform-deployment"
       kind           = "architecture"
       repository_url = "https://github.com/swxsoc/sdc_aws_architecture"
-      connection_arn = var.shared_codeconnection_arn
+      connection_arn = local.shared_codeconnection_arn
     }
   }
 
@@ -161,7 +164,7 @@ locals {
       service        = "executor"
       kind           = "image"
       repository_url = "https://github.com/swxsoc/sdc_aws_executor_lambda"
-      connection_arn = var.shared_codeconnection_arn
+      connection_arn = local.shared_codeconnection_arn
     }
   }
 
@@ -172,7 +175,7 @@ locals {
       service        = "alert"
       kind           = "image"
       repository_url = "https://github.com/swxsoc/sdc_aws_alert_lambda"
-      connection_arn = var.shared_codeconnection_arn
+      connection_arn = local.shared_codeconnection_arn
     }
   }
 
@@ -183,7 +186,7 @@ locals {
       service        = "terraform-deployment"
       kind           = "base-architecture"
       repository_url = "https://github.com/swxsoc/sdc_aws_architecture"
-      connection_arn = var.shared_codeconnection_arn
+      connection_arn = local.shared_codeconnection_arn
     }
   }
 
@@ -403,31 +406,31 @@ locals {
     trigger_rebuild_hermes_core = {
       mission        = "hermes"
       repository_url = "https://github.com/HERMES-SOC/hermes_core"
-      connection_arn = var.hermes_codeconnection_arn
+      connection_arn = local.hermes_codeconnection_arn
       targets        = ["build_hermes_sdc_aws_base_docker_image"]
     }
     trigger_rebuild_hermes_eea = {
       mission        = "hermes"
       repository_url = "https://github.com/HERMES-SOC/hermes_eea"
-      connection_arn = var.hermes_codeconnection_arn
+      connection_arn = local.hermes_codeconnection_arn
       targets        = ["build_hermes_sdc_aws_base_docker_image"]
     }
     trigger_rebuild_hermes_merit = {
       mission        = "hermes"
       repository_url = "https://github.com/HERMES-SOC/hermes_merit"
-      connection_arn = var.hermes_codeconnection_arn
+      connection_arn = local.hermes_codeconnection_arn
       targets        = ["build_hermes_sdc_aws_base_docker_image"]
     }
     trigger_rebuild_hermes_nemisis = {
       mission        = "hermes"
       repository_url = "https://github.com/HERMES-SOC/hermes_nemisis"
-      connection_arn = var.hermes_codeconnection_arn
+      connection_arn = local.hermes_codeconnection_arn
       targets        = ["build_hermes_sdc_aws_base_docker_image"]
     }
     trigger_rebuild_hermes_spani = {
       mission        = "hermes"
       repository_url = "https://github.com/HERMES-SOC/hermes_spani"
-      connection_arn = var.hermes_codeconnection_arn
+      connection_arn = local.hermes_codeconnection_arn
       targets        = ["build_hermes_sdc_aws_base_docker_image"]
     }
     # The iMPAXSat organization has no CodeConnection, so the IMPAX triggers
@@ -454,25 +457,25 @@ locals {
     trigger_rebuild_padre_craft = {
       mission        = "padre"
       repository_url = "https://github.com/PADRESat/padre_craft"
-      connection_arn = var.padre_codeconnection_arn
+      connection_arn = local.padre_codeconnection_arn
       targets        = ["build_padre_sdc_aws_base_docker_image"]
     }
     trigger_rebuild_padre_meddea = {
       mission        = "padre"
       repository_url = "https://github.com/PADRESat/padre_meddea"
-      connection_arn = var.padre_codeconnection_arn
+      connection_arn = local.padre_codeconnection_arn
       targets        = ["build_padre_sdc_aws_base_docker_image"]
     }
     trigger_rebuild_padre_sharp = {
       mission        = "padre"
       repository_url = "https://github.com/PADRESat/padre_sharp"
-      connection_arn = var.padre_codeconnection_arn
+      connection_arn = local.padre_codeconnection_arn
       targets        = ["build_padre_sdc_aws_base_docker_image"]
     }
     trigger_rebuild_swxsoc = {
       mission        = "swxsoc"
       repository_url = "https://github.com/swxsoc/swxsoc"
-      connection_arn = var.shared_codeconnection_arn
+      connection_arn = local.shared_codeconnection_arn
       targets = [
         "build_demo_sdc_aws_base_docker_image",
         "build_gdc_sdc_aws_base_docker_image",
@@ -485,7 +488,7 @@ locals {
     trigger_rebuild_swxsoc_reach = {
       mission        = "swxsoc"
       repository_url = "https://github.com/swxsoc/swxsoc_reach"
-      connection_arn = var.shared_codeconnection_arn
+      connection_arn = local.shared_codeconnection_arn
       targets        = ["build_swxsoc_pipeline_sdc_aws_base_docker_image"]
     }
   }
@@ -535,7 +538,7 @@ locals {
         kind           = "reprocessing"
         purpose        = "Mission reprocessing requests"
         repository_url = "https://github.com/PADRESat/sdc_aws_reprocessing_requests"
-        connection_arn = var.padre_codeconnection_arn
+        connection_arn = local.padre_codeconnection_arn
         buildspec = templatefile("${path.module}/buildspecs/reprocessing.yml.tftpl", {
           mission = "padre"
         })

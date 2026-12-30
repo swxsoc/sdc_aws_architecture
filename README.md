@@ -392,8 +392,9 @@ applying it to an existing database.
 1. Copy an existing mission tfvars file and set its unique buckets,
    instruments, feature flags, and mission name.
 2. Add one entry to `deployment-infrastructure-terraform/codebuild.tf` under
-   `local.missions`, selecting the base-image repository, source connection,
-   and enabled Lambda components.
+   `local.missions`, selecting the base-image repository and enabled Lambda
+   components. The source connection follows the repository's GitHub
+   organization.
 3. Create `dev-<mission>` and `prod-<mission>` workspaces, seed external secrets
    at the mission-first paths, and plan each workspace before applying.
 4. Merge the mission's base/Lambda repository support before applying the

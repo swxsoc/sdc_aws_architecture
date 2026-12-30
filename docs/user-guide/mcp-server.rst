@@ -318,7 +318,8 @@ item 3, which is safe to run again.
         --query 'Connections[].[ConnectionName,ConnectionStatus,ProviderType]' \
         --output table
 
-   Success: the PADRE connection is ``AVAILABLE``. An older AWS CLI calls
+   Success: the PADRE connection (``padre_codeconnection_name``, by default
+   ``swxsoc-connection-gh-padre``) is ``AVAILABLE``. An older AWS CLI calls
    the command ``aws codestar-connections list-connections``. Whether it covers this one
    repository is set on GitHub: in the ``PADRESat`` organization's settings,
    under GitHub Apps, the AWS connector's repository access must be all

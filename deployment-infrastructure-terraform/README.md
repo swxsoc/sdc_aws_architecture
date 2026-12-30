@@ -60,10 +60,21 @@ Every architecture project clones this repository from the swxsoc GitHub
 organization, so all of them use the shared SWxSOC connection even when the
 mission's image builds use a mission-specific connection. The iMPAX image
 builds and dependency triggers keep the account-level OAuth credential because
-the iMPAXSat organization has no CodeConnection. The GDC base image build and triggers use
-the Geospace-Dynamics-Constellation connection, which is created in the console and looked up
-by name (`gdc_codeconnection_name`, default `swxsoc-connection-gh-gdc`)
-so its ARN is not stored in the repository.
+the iMPAXSat organization has no CodeConnection.
+
+Connections are created in the console and looked up by name, so no ARN is
+stored in the repository:
+
+| GitHub organization | Variable | Default name |
+| --- | --- | --- |
+| swxsoc | `shared_codeconnection_name` | `swxsoc-connection-gh-swxsoc` |
+| PADRESat | `padre_codeconnection_name` | `swxsoc-connection-gh-padre` |
+| HERMES-SOC | `hermes_codeconnection_name` | `hermes-github` |
+| Geospace-Dynamics-Constellation | `gdc_codeconnection_name` | `swxsoc-connection-gh-gdc` |
+
+A plan fails if a named connection does not exist. An empty name skips the
+lookup and leaves that organization's projects on the account-level GitHub
+credential.
 
 `build_swxsoc_sdc_aws_base_architecture` is the only project that applies the
 base root. The executor and alert image builds start it with
@@ -195,8 +206,10 @@ Terraform generates the base-image, architecture, and component projects along
 with one tagged log group per project and a managed policy on their roles.
 Each project's CodeConnection comes from the GitHub organization that owns its
 repository, through `local.github_org_connections`. If the mission's base-image
-repository is in a new organization, add that organization and its connection
-there; an organization with no entry uses the account-level GitHub credential.
+repository is in a new organization, add a `<org>_codeconnection_name` variable,
+its lookup in `main.tf` and a local in `codebuild.tf`, then add the organization
+to that map; an organization with no entry uses the account-level GitHub
+credential.
 Add each new project to `local.existing_service_roles` if it should adopt a
 role that already exists, or to `local.new_service_roles` to create one. Add
 each new project and trigger to `local.new_codebuild_projects` so the adoption

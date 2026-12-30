@@ -10,22 +10,22 @@ variable "adopt_existing_codebuild_projects" {
   default     = true
 }
 
-variable "shared_codeconnection_arn" {
+variable "shared_codeconnection_name" {
   type        = string
-  description = "CodeConnection used for SWxSOC repositories"
-  default     = "arn:aws:codeconnections:us-east-1:351967858401:connection/c1e46862-71d8-44de-bcbb-2c2fe83b4b94"
+  description = "Name of the existing CodeConnection for the swxsoc GitHub organization; empty falls back to the account-level GitHub credential"
+  default     = "swxsoc-connection-gh-swxsoc"
 }
 
-variable "padre_codeconnection_arn" {
+variable "padre_codeconnection_name" {
   type        = string
-  description = "CodeConnection used for PADRE repositories"
-  default     = "arn:aws:codeconnections:us-east-1:351967858401:connection/903691fc-989f-4405-b420-2e2393aa1e43"
+  description = "Name of the existing CodeConnection for the PADRESat GitHub organization; empty falls back to the account-level GitHub credential"
+  default     = "swxsoc-connection-gh-padre"
 }
 
-variable "hermes_codeconnection_arn" {
+variable "hermes_codeconnection_name" {
   type        = string
-  description = "CodeConnection used for HERMES repositories"
-  default     = "arn:aws:codestar-connections:us-east-1:351967858401:connection/4296e8d0-c3c9-4470-9d58-b955889ce226"
+  description = "Name of the existing CodeConnection for the HERMES-SOC GitHub organization; empty falls back to the account-level GitHub credential"
+  default     = "hermes-github"
 }
 
 variable "gdc_codeconnection_name" {

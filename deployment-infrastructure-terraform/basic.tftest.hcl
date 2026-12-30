@@ -15,6 +15,27 @@ run "plan_deployment_projects" {
   }
 
   override_data {
+    target = data.aws_codestarconnections_connection.shared[0]
+    values = {
+      arn = "arn:aws:codeconnections:us-east-1:123456789012:connection/11111111-1111-1111-1111-111111111111"
+    }
+  }
+
+  override_data {
+    target = data.aws_codestarconnections_connection.padre[0]
+    values = {
+      arn = "arn:aws:codeconnections:us-east-1:123456789012:connection/22222222-2222-2222-2222-222222222222"
+    }
+  }
+
+  override_data {
+    target = data.aws_codestarconnections_connection.hermes[0]
+    values = {
+      arn = "arn:aws:codestar-connections:us-east-1:123456789012:connection/33333333-3333-3333-3333-333333333333"
+    }
+  }
+
+  override_data {
     target = data.aws_codestarconnections_connection.gdc[0]
     values = {
       arn = "arn:aws:codeconnections:us-east-1:123456789012:connection/00000000-0000-0000-0000-000000000000"
@@ -43,7 +64,7 @@ run "plan_deployment_projects" {
   assert {
     condition = (
       resource.aws_codebuild_project.pipeline["build_padre_sdc_aws_mcp_server"].source[0].location == "https://github.com/PADRESat/NASA-MCP-Server" &&
-      resource.aws_codebuild_project.pipeline["build_padre_sdc_aws_mcp_server"].source[0].auth[0].resource == var.padre_codeconnection_arn &&
+      resource.aws_codebuild_project.pipeline["build_padre_sdc_aws_mcp_server"].source[0].auth[0].resource == data.aws_codestarconnections_connection.padre[0].arn &&
       resource.aws_codebuild_project.pipeline["build_padre_sdc_aws_mcp_server"].source[0].buildspec == "buildspec.yml" &&
       resource.aws_codebuild_project.pipeline["build_padre_sdc_aws_mcp_server"].environment[0].privileged_mode &&
       [for v in resource.aws_codebuild_project.pipeline["build_padre_sdc_aws_mcp_server"].environment[0].environment_variable : v.value if v.name == "MISSION_NAME"] == ["padre"] &&
@@ -113,7 +134,7 @@ run "plan_deployment_projects" {
       resource.aws_codebuild_project.pipeline["build_demo_sdc_aws_base_docker_image"].source[0].location == "https://github.com/swxsoc/swxsoc_pipeline_sdc_aws_base_docker_image" &&
       resource.aws_codebuild_project.pipeline["build_demo_sdc_aws_base_docker_image"].source[0].location == resource.aws_codebuild_project.pipeline["build_swxsoc_pipeline_sdc_aws_base_docker_image"].source[0].location &&
       [for v in resource.aws_codebuild_project.pipeline["build_demo_sdc_aws_base_docker_image"].environment[0].environment_variable : v.value if v.name == "MISSION_NAME"] == ["demo"] &&
-      resource.aws_codebuild_project.pipeline["build_demo_sdc_aws_base_docker_image"].source[0].auth[0].resource == var.shared_codeconnection_arn &&
+      resource.aws_codebuild_project.pipeline["build_demo_sdc_aws_base_docker_image"].source[0].auth[0].resource == data.aws_codestarconnections_connection.shared[0].arn &&
       resource.aws_codebuild_project.pipeline["build_demo_sdc_aws_base_docker_image"].environment[0].privileged_mode &&
       resource.aws_codebuild_project.pipeline["build_demo_sdc_aws_sorting_lambda"].tags["Mission"] == "demo" &&
       resource.aws_codebuild_project.pipeline["build_demo_sdc_aws_sorting_lambda"].tags["Service"] == "sorting" &&
@@ -183,24 +204,42 @@ run "plan_deployment_projects" {
 
   assert {
     condition = (
-      resource.aws_codebuild_project.pipeline["build_hermes_sdc_aws_sorting_lambda"].source[0].auth[0].resource == var.shared_codeconnection_arn &&
-      resource.aws_codebuild_project.pipeline["build_impax_sdc_aws_processing_lambda"].source[0].auth[0].resource == var.shared_codeconnection_arn &&
-      resource.aws_codebuild_project.pipeline["build_impax_sdc_aws_pipeline_architecture"].source[0].auth[0].resource == var.shared_codeconnection_arn &&
-      resource.aws_codebuild_project.pipeline["build_hermes_sdc_aws_base_docker_image"].source[0].auth[0].resource == var.hermes_codeconnection_arn &&
-      resource.aws_codebuild_project.pipeline["build_padre_sdc_aws_base_docker_image"].source[0].auth[0].resource == var.padre_codeconnection_arn &&
-      resource.aws_codebuild_project.pipeline["build_gdc_sdc_aws_pipeline_architecture"].source[0].auth[0].resource == var.shared_codeconnection_arn &&
+      resource.aws_codebuild_project.pipeline["build_hermes_sdc_aws_sorting_lambda"].source[0].auth[0].resource == data.aws_codestarconnections_connection.shared[0].arn &&
+      resource.aws_codebuild_project.pipeline["build_impax_sdc_aws_processing_lambda"].source[0].auth[0].resource == data.aws_codestarconnections_connection.shared[0].arn &&
+      resource.aws_codebuild_project.pipeline["build_impax_sdc_aws_pipeline_architecture"].source[0].auth[0].resource == data.aws_codestarconnections_connection.shared[0].arn &&
+      resource.aws_codebuild_project.pipeline["build_hermes_sdc_aws_base_docker_image"].source[0].auth[0].resource == data.aws_codestarconnections_connection.hermes[0].arn &&
+      resource.aws_codebuild_project.pipeline["build_padre_sdc_aws_base_docker_image"].source[0].auth[0].resource == data.aws_codestarconnections_connection.padre[0].arn &&
+      resource.aws_codebuild_project.pipeline["build_gdc_sdc_aws_pipeline_architecture"].source[0].auth[0].resource == data.aws_codestarconnections_connection.shared[0].arn &&
       length(resource.aws_codebuild_project.pipeline["build_impax_sdc_aws_base_docker_image"].source[0].auth) == 0 &&
       alltrue([
         for name in ["trigger_rebuild_impax_craft", "trigger_rebuild_impax_iaxis", "trigger_rebuild_impax_ifire"] :
         length(resource.aws_codebuild_project.support[name].source[0].auth) == 0
       ]) &&
-      resource.aws_codebuild_project.support["trigger_rebuild_swxsoc_reach"].source[0].auth[0].resource == var.shared_codeconnection_arn &&
-      resource.aws_codebuild_project.pipeline["build_gdc_sdc_aws_base_docker_image"].source[0].auth[0].resource == local.gdc_codeconnection_arn &&
-      resource.aws_codebuild_project.support["trigger_rebuild_gdc_craft"].source[0].auth[0].resource == local.gdc_codeconnection_arn &&
-      resource.aws_codebuild_project.support["trigger_rebuild_gdc_cape_eea"].source[0].auth[0].resource == local.gdc_codeconnection_arn &&
-      resource.aws_codebuild_project.support["trigger_rebuild_padre_craft"].source[0].auth[0].resource == var.padre_codeconnection_arn
+      resource.aws_codebuild_project.support["trigger_rebuild_swxsoc_reach"].source[0].auth[0].resource == data.aws_codestarconnections_connection.shared[0].arn &&
+      resource.aws_codebuild_project.pipeline["build_gdc_sdc_aws_base_docker_image"].source[0].auth[0].resource == data.aws_codestarconnections_connection.gdc[0].arn &&
+      resource.aws_codebuild_project.support["trigger_rebuild_gdc_craft"].source[0].auth[0].resource == data.aws_codestarconnections_connection.gdc[0].arn &&
+      resource.aws_codebuild_project.support["trigger_rebuild_gdc_cape_eea"].source[0].auth[0].resource == data.aws_codestarconnections_connection.gdc[0].arn &&
+      resource.aws_codebuild_project.support["trigger_rebuild_padre_craft"].source[0].auth[0].resource == data.aws_codestarconnections_connection.padre[0].arn
     )
     error_message = "Each project must use the CodeConnection of the GitHub organization that owns its repository, or no connection when that organization has none."
+  }
+
+  assert {
+    condition = (
+      data.aws_codestarconnections_connection.shared[0].name == "swxsoc-connection-gh-swxsoc" &&
+      data.aws_codestarconnections_connection.padre[0].name == "swxsoc-connection-gh-padre" &&
+      data.aws_codestarconnections_connection.hermes[0].name == "hermes-github" &&
+      data.aws_codestarconnections_connection.gdc[0].name == "swxsoc-connection-gh-gdc"
+    )
+    error_message = "Each organization's CodeConnection must be looked up under its own name."
+  }
+
+  assert {
+    condition = alltrue([
+      for service in ["codeconnections", "codestar-connections"] :
+      strcontains(resource.aws_iam_role_policy.codebuild["codebuild-trigger_rebuild-service-role"].policy, "arn:aws:${service}:us-east-1:123456789012:connection/33333333-3333-3333-3333-333333333333")
+    ])
+    error_message = "A role must be granted its connection under both service prefixes, including the HERMES one that uses the older codestar-connections prefix."
   }
 
   assert {
@@ -249,7 +288,7 @@ run "plan_deployment_projects" {
     condition = alltrue([
       for instrument in ["cape_eea", "craft", "mosaic", "nemisis", "spp", "tps"] :
       resource.aws_codebuild_project.support["trigger_rebuild_gdc_${instrument}"].source[0].location == "https://github.com/Geospace-Dynamics-Constellation/gdc_${instrument}" &&
-      resource.aws_codebuild_project.support["trigger_rebuild_gdc_${instrument}"].source[0].auth[0].resource == local.gdc_codeconnection_arn &&
+      resource.aws_codebuild_project.support["trigger_rebuild_gdc_${instrument}"].source[0].auth[0].resource == data.aws_codestarconnections_connection.gdc[0].arn &&
       !contains(keys(local.adopted_support_projects), "trigger_rebuild_gdc_${instrument}")
     ])
     error_message = "Every GDC instrument package in the processing image needs a new rebuild trigger on the GDC connection."
@@ -329,7 +368,7 @@ run "plan_deployment_projects" {
       resource.aws_codebuild_project.support["demo-smoke-test"].tags["Mission"] == "demo" &&
       resource.aws_codebuild_project.support["demo-smoke-test"].tags["Service"] == "smoke-test" &&
       resource.aws_codebuild_project.support["demo-smoke-test"].source[0].location == "https://github.com/swxsoc/sdc_aws_architecture" &&
-      resource.aws_codebuild_project.support["demo-smoke-test"].source[0].auth[0].resource == var.shared_codeconnection_arn &&
+      resource.aws_codebuild_project.support["demo-smoke-test"].source[0].auth[0].resource == data.aws_codestarconnections_connection.shared[0].arn &&
       !resource.aws_codebuild_project.support["demo-smoke-test"].environment[0].privileged_mode &&
       strcontains(resource.aws_codebuild_project.support["demo-smoke-test"].source[0].buildspec, "SWxSOC BUILD: DEMO SMOKE TEST") &&
       strcontains(resource.aws_codebuild_project.support["demo-smoke-test"].source[0].buildspec, "scripts/demo_smoke_test.py") &&
@@ -366,6 +405,54 @@ run "plan_deployment_projects" {
   }
 }
 
+# An emptied connection name skips the lookup and leaves those projects on the
+# account-level GitHub credential.
+run "plan_without_codeconnections" {
+  command = plan
+
+  variables {
+    adopt_existing_codebuild_projects = false
+    shared_codeconnection_name        = ""
+    padre_codeconnection_name         = ""
+    hermes_codeconnection_name        = ""
+    gdc_codeconnection_name           = ""
+  }
+
+  override_data {
+    target = data.aws_caller_identity.current
+    values = {
+      account_id = "123456789012"
+    }
+  }
+
+  override_data {
+    target = data.aws_partition.current
+    values = {
+      partition = "aws"
+    }
+  }
+
+  override_data {
+    target = data.aws_region.current
+    values = {
+      name = "us-east-1"
+    }
+  }
+
+  assert {
+    condition = (
+      length(data.aws_codestarconnections_connection.shared) == 0 &&
+      length(data.aws_codestarconnections_connection.padre) == 0 &&
+      length(data.aws_codestarconnections_connection.hermes) == 0 &&
+      length(data.aws_codestarconnections_connection.gdc) == 0 &&
+      alltrue([for project in resource.aws_codebuild_project.pipeline : length(project.source[0].auth) == 0]) &&
+      alltrue([for project in resource.aws_codebuild_project.support : length(project.source[0].auth) == 0]) &&
+      alltrue([for policy in resource.aws_iam_role_policy.codebuild : !strcontains(policy.policy, "RepositoryConnection")])
+    )
+    error_message = "With every connection name empty, nothing may be looked up, attached to a project, or granted to a role."
+  }
+}
+
 # The schedule can still be switched off: a rebuild of dev-demo from nothing
 # needs that until the workspace is bootstrapped, because every run fails at
 # the processing stage before then.
@@ -381,6 +468,27 @@ run "plan_demo_smoke_test_schedule_off" {
     target = data.aws_caller_identity.current
     values = {
       account_id = "123456789012"
+    }
+  }
+
+  override_data {
+    target = data.aws_codestarconnections_connection.shared[0]
+    values = {
+      arn = "arn:aws:codeconnections:us-east-1:123456789012:connection/11111111-1111-1111-1111-111111111111"
+    }
+  }
+
+  override_data {
+    target = data.aws_codestarconnections_connection.padre[0]
+    values = {
+      arn = "arn:aws:codeconnections:us-east-1:123456789012:connection/22222222-2222-2222-2222-222222222222"
+    }
+  }
+
+  override_data {
+    target = data.aws_codestarconnections_connection.hermes[0]
+    values = {
+      arn = "arn:aws:codestar-connections:us-east-1:123456789012:connection/33333333-3333-3333-3333-333333333333"
     }
   }
 
@@ -429,6 +537,27 @@ run "plan_pipeline_status_dashboard" {
     target = data.aws_caller_identity.current
     values = {
       account_id = "123456789012"
+    }
+  }
+
+  override_data {
+    target = data.aws_codestarconnections_connection.shared[0]
+    values = {
+      arn = "arn:aws:codeconnections:us-east-1:123456789012:connection/11111111-1111-1111-1111-111111111111"
+    }
+  }
+
+  override_data {
+    target = data.aws_codestarconnections_connection.padre[0]
+    values = {
+      arn = "arn:aws:codeconnections:us-east-1:123456789012:connection/22222222-2222-2222-2222-222222222222"
+    }
+  }
+
+  override_data {
+    target = data.aws_codestarconnections_connection.hermes[0]
+    values = {
+      arn = "arn:aws:codestar-connections:us-east-1:123456789012:connection/33333333-3333-3333-3333-333333333333"
     }
   }
 
@@ -521,6 +650,27 @@ run "plan_pipeline_status_dashboard_disabled" {
   }
 
   override_data {
+    target = data.aws_codestarconnections_connection.shared[0]
+    values = {
+      arn = "arn:aws:codeconnections:us-east-1:123456789012:connection/11111111-1111-1111-1111-111111111111"
+    }
+  }
+
+  override_data {
+    target = data.aws_codestarconnections_connection.padre[0]
+    values = {
+      arn = "arn:aws:codeconnections:us-east-1:123456789012:connection/22222222-2222-2222-2222-222222222222"
+    }
+  }
+
+  override_data {
+    target = data.aws_codestarconnections_connection.hermes[0]
+    values = {
+      arn = "arn:aws:codestar-connections:us-east-1:123456789012:connection/33333333-3333-3333-3333-333333333333"
+    }
+  }
+
+  override_data {
     target = data.aws_codestarconnections_connection.gdc[0]
     values = {
       arn = "arn:aws:codeconnections:us-east-1:123456789012:connection/00000000-0000-0000-0000-000000000000"
@@ -568,6 +718,27 @@ run "reject_fractional_status_dashboard_sizes" {
     target = data.aws_caller_identity.current
     values = {
       account_id = "123456789012"
+    }
+  }
+
+  override_data {
+    target = data.aws_codestarconnections_connection.shared[0]
+    values = {
+      arn = "arn:aws:codeconnections:us-east-1:123456789012:connection/11111111-1111-1111-1111-111111111111"
+    }
+  }
+
+  override_data {
+    target = data.aws_codestarconnections_connection.padre[0]
+    values = {
+      arn = "arn:aws:codeconnections:us-east-1:123456789012:connection/22222222-2222-2222-2222-222222222222"
+    }
+  }
+
+  override_data {
+    target = data.aws_codestarconnections_connection.hermes[0]
+    values = {
+      arn = "arn:aws:codestar-connections:us-east-1:123456789012:connection/33333333-3333-3333-3333-333333333333"
     }
   }
 

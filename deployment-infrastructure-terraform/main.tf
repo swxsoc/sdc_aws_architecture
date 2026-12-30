@@ -44,8 +44,23 @@ data "aws_caller_identity" "current" {}
 data "aws_partition" "current" {}
 data "aws_region" "current" {}
 
-# The Geospace-Dynamics-Constellation connection is created in the console, so it is looked up
-# by name instead of carrying its ARN in the repository.
+# CodeConnections are created in the console, one for each GitHub organization, so each is
+# looked up by name instead of carrying its ARN in the repository.
+data "aws_codestarconnections_connection" "shared" {
+  count = trimspace(var.shared_codeconnection_name) != "" ? 1 : 0
+  name  = var.shared_codeconnection_name
+}
+
+data "aws_codestarconnections_connection" "padre" {
+  count = trimspace(var.padre_codeconnection_name) != "" ? 1 : 0
+  name  = var.padre_codeconnection_name
+}
+
+data "aws_codestarconnections_connection" "hermes" {
+  count = trimspace(var.hermes_codeconnection_name) != "" ? 1 : 0
+  name  = var.hermes_codeconnection_name
+}
+
 data "aws_codestarconnections_connection" "gdc" {
   count = trimspace(var.gdc_codeconnection_name) != "" ? 1 : 0
   name  = var.gdc_codeconnection_name

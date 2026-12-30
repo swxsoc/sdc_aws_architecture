@@ -33,7 +33,7 @@ locals {
       kind           = "smoke-test"
       purpose        = "Demo mission smoke test"
       repository_url = "https://github.com/swxsoc/sdc_aws_architecture"
-      connection_arn = var.shared_codeconnection_arn
+      connection_arn = local.shared_codeconnection_arn
       buildspec = templatefile("${path.module}/buildspecs/demo-smoke-test.yml.tftpl", {
         mission = local.demo_smoke_test.mission
       })
