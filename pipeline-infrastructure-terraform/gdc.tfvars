@@ -86,7 +86,8 @@ mattermost_url    = "https://mm.sciencecloud.nasa.gov:443"
 # Off for the first apply, which creates the buckets, topics, queues, ECR
 # repositories, and database before any image exists. Turn them on after the
 # gdc CodeBuild projects have pushed the images, and apply with the immutable
-# *_image_tag variables. These flags are shared by every workspace.
+# *_image_tag variables. These flags are shared by every workspace: while
+# prod-gdc has no images yet, pass -var enable_<name>_lambda=false for all four.
 enable_processing_lambda = false
 enable_sorting_lambda    = false
 enable_artifacts_lambda  = false

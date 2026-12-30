@@ -84,7 +84,11 @@ terraform apply -var-file=<mission>.tfvars
   repositories, and database are created before any image exists.
 - Apply the deployment root to create the gdc CodeBuild projects, run
   `build_gdc_sdc_aws_base_docker_image`, and once each Lambda image has been
-  pushed set its `enable_*_lambda` flag to true. Keep
+  pushed set its `enable_*_lambda` flag to true (concating stays false, as that
+  Lambda only handles PADRE data). On the first base image build the processing,
+  sorting and artifacts deploys are expected to fail, because the flags are
+  still off. The flags are shared by both workspaces, so pass
+  `-var enable_<name>_lambda=false` for `prod-gdc` until its images exist. Keep
   `adopt_existing_lambda_log_groups = false` through those applies, which
   create the log groups; remove it only after every Lambda log group exists in
   both workspaces, or the plan fails importing a group that is not there.
