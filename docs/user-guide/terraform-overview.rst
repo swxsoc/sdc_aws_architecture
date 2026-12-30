@@ -147,9 +147,12 @@ manually. Nothing in this repository applies these roots automatically.
 
 To add a mission, add one object to ``local.missions`` in
 ``deployment-infrastructure-terraform/codebuild.tf``. Supply its base-image
-repository, connection ARN, and enabled Lambda components; Terraform generates
-the project, log group, webhook, managed policy, and complete tag map, using
-an adopted or newly declared service role.
+repository and enabled Lambda components; Terraform generates the project, log
+group, webhook, managed policy, and complete tag map, using an adopted or newly
+declared service role. Each project's CodeConnection follows the GitHub
+organization that owns its repository and is looked up by name (the
+``*_codeconnection_name`` variables), so no connection ARN is stored in the
+repository.
 
 Secrets Manager Naming
 ----------------------
