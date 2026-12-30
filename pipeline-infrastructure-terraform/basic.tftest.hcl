@@ -516,6 +516,36 @@ run "reject_processing_trigger_suffix_that_is_not_an_extension" {
   expect_failures = [var.processing_trigger_ignored_suffix]
 }
 
+run "reject_unknown_public_environment" {
+  command = plan
+
+  variables {
+    deployment_region                    = "us-east-1"
+    mission_name                         = "swxsoc_pipeline"
+    instrument_names                     = ["reach"]
+    include_craft_instrument             = false
+    valid_data_levels                    = ["raw", "l0", "l1"]
+    timestream_database_name             = "swxsoc_pipeline_sdc_aws_logs"
+    timestream_s3_logs_table_name        = "swxsoc_pipeline_sdc_aws_s3_bucket_log_table"
+    incoming_bucket_name                 = "swxsoc-pipeline-incoming"
+    s3_server_access_logs_bucket_name    = "swxsoc-pipeline-s3-server-access-logs"
+    sorting_function_private_ecr_name    = "swxsoc_pipeline_sdc_aws_sorting_lambda"
+    artifacts_function_private_ecr_name  = "swxsoc_pipeline_sdc_aws_artifacts_lambda"
+    processing_function_private_ecr_name = "swxsoc_pipeline_sdc_aws_processing_lambda"
+    concating_function_private_ecr_name  = "swxsoc_pipeline_sdc_aws_concating_lambda"
+    docker_base_public_ecr_name          = "swxsoc-pipeline-docker-lambda-base"
+    needs_concating                      = false
+    enable_grafana_secret                = false
+    enable_processing_lambda             = false
+    enable_sorting_lambda                = false
+    enable_artifacts_lambda              = false
+    enable_concating_lambda              = false
+    rds_public_environments              = ["staging"]
+  }
+
+  expect_failures = [var.rds_public_environments]
+}
+
 run "reject_processing_extra_environment_override" {
   command = plan
 
@@ -1188,6 +1218,7 @@ run "plan_rds_operator_prefix_list" {
     sf_image_tag                         = "test-immutable-sha"
     rds_operator_prefix_list_name        = "swxsoc-rds-operator-access"
     enable_timeseries_database           = true
+    rds_public_environments              = ["dev"]
   }
 
   override_data {
@@ -1232,6 +1263,21 @@ run "plan_rds_operator_prefix_list" {
       id   = "pl-0123456789abcdef0"
       name = "swxsoc-rds-operator-access"
     }
+  }
+
+  assert {
+    condition     = resource.aws_db_instance.rds_instance.publicly_accessible
+    error_message = "A listed environment's MetaTracker database should keep its public endpoint, or direct clients are cut off."
+  }
+
+  assert {
+    condition     = resource.aws_db_instance.rds_instance.backup_retention_period == 7
+    error_message = "The MetaTracker database should keep seven days of automated backups."
+  }
+
+  assert {
+    condition     = resource.aws_db_instance.rds_instance.auto_minor_version_upgrade
+    error_message = "The MetaTracker database should take minor version upgrades."
   }
 
   assert {
@@ -1293,6 +1339,7 @@ run "plan_dev_ignores_mcp_server" {
     rds_operator_prefix_list_name        = "swxsoc-rds-operator-access"
     enable_timeseries_database           = true
     enable_mcp_server                    = true
+    rds_public_environments              = ["prod"]
     enable_mcp_lambda                    = true
     mcp_server_oauth_allowed_groups      = ["example-org"]
     mcp_server_hostname                  = "mcp.example.test"
@@ -1341,6 +1388,11 @@ run "plan_dev_ignores_mcp_server" {
       id   = "pl-0123456789abcdef0"
       name = "swxsoc-rds-operator-access"
     }
+  }
+
+  assert {
+    condition     = !resource.aws_db_instance.rds_instance.publicly_accessible
+    error_message = "A database whose environment is not listed must have no public endpoint."
   }
 
   assert {

@@ -74,6 +74,9 @@ comms_platform = "slack"
 rds_additional_security_group_ids = ["sg-002dbe7887ac759c5"] # Grafana EC2 webDMZ
 rds_operator_prefix_list_name     = "swxsoc-rds-operator-access"
 
+# Clients outside AWS connect to both environments' databases directly.
+rds_public_environments = ["dev", "prod"]
+
 # A separate Postgres instance for PADRE's time-series data, so it stays out
 # of the MetaTracker database. Created in prod-padre only. The MCP server keeps
 # its tokens on it and reads it as mcp_readonly when mcp_server_data_source is

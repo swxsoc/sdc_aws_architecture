@@ -217,6 +217,11 @@ resource "aws_security_group" "rds_sg" {
   }
 }
 
+locals {
+  # Also used by the time-series instance.
+  rds_publicly_accessible = contains(var.rds_public_environments, local.environment_slug)
+}
+
 // Create the RDS instance
 resource "aws_db_instance" "rds_instance" {
   identifier        = "${local.environment_slug}-${local.mission_slug}-cdftracker-db"
@@ -236,9 +241,12 @@ resource "aws_db_instance" "rds_instance" {
   skip_final_snapshot = true
 
   multi_az                   = false
-  publicly_accessible        = true
+  publicly_accessible        = local.rds_publicly_accessible
   storage_encrypted          = false
-  auto_minor_version_upgrade = false
+  auto_minor_version_upgrade = true
+
+  # Days of automated backups, which also allow point-in-time recovery.
+  backup_retention_period = 7
 
   deletion_protection = true
 
