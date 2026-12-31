@@ -632,8 +632,9 @@ resource "aws_cloudwatch_log_group" "codebuild" {
 resource "aws_iam_role" "codebuild" {
   for_each = local.service_roles
 
-  name = each.key
-  path = each.value.path
+  name                 = each.key
+  path                 = each.value.path
+  permissions_boundary = try(aws_iam_policy.codebuild_boundary[each.key].arn, null)
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -662,194 +663,14 @@ resource "aws_iam_role" "codebuild" {
 }
 
 # The managed policy sits beside the legacy policies on each adopted role. It
-# grants exactly what the projects under that role need, so the legacy
-# policies can be detached one role at a time once builds are verified.
+# grants what the projects under that role need (build_permissions.tf), so the
+# legacy policies can be detached one role at a time once builds are verified.
 resource "aws_iam_role_policy" "codebuild" {
   for_each = local.service_roles
 
-  name = "swxsoc-codebuild-managed"
-  role = aws_iam_role.codebuild[each.key].id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = concat(
-      [
-        {
-          Sid    = "BuildLogs"
-          Effect = "Allow"
-          Action = [
-            "logs:CreateLogGroup",
-            "logs:CreateLogStream",
-            "logs:PutLogEvents",
-          ]
-          Resource = flatten([
-            for project_name in each.value.projects : [
-              "arn:${data.aws_partition.current.partition}:logs:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:log-group:/aws/codebuild/${project_name}",
-              "arn:${data.aws_partition.current.partition}:logs:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:log-group:/aws/codebuild/${project_name}:*",
-            ]
-          ])
-        },
-      ],
-      length(each.value.connection_arns) > 0 ? [
-        {
-          # CodeBuild validates the service role at CreateProject with the
-          # Get* actions, and the console grants both service prefixes.
-          Sid    = "RepositoryConnection"
-          Effect = "Allow"
-          Action = [
-            "codeconnections:GetConnection",
-            "codeconnections:GetConnectionToken",
-            "codeconnections:UseConnection",
-            "codestar-connections:GetConnection",
-            "codestar-connections:GetConnectionToken",
-            "codestar-connections:UseConnection",
-          ]
-          Resource = distinct(flatten([
-            for connection_arn in each.value.connection_arns : [
-              replace(connection_arn, ":codestar-connections:", ":codeconnections:"),
-              replace(connection_arn, ":codeconnections:", ":codestar-connections:"),
-            ]
-          ]))
-        },
-      ] : [],
-      contains(each.value.kinds, "image") ? [
-        {
-          Sid    = "ContainerRegistry"
-          Effect = "Allow"
-          Action = [
-            "ecr:*",
-            "ecr-public:*",
-            "sts:GetServiceBearerToken",
-          ]
-          Resource = ["*"]
-        },
-        {
-          Sid      = "StartDownstreamBuilds"
-          Effect   = "Allow"
-          Action   = ["codebuild:StartBuild"]
-          Resource = ["arn:${data.aws_partition.current.partition}:codebuild:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:project/build_*"]
-        },
-      ] : [],
-      contains(each.value.kinds, "architecture") || contains(each.value.kinds, "base-architecture") ? [
-        {
-          Sid    = "TerraformManagedServices"
-          Effect = "Allow"
-          Action = [
-            # apigateway covers the MCP server's HTTP API (apigatewayv2). The
-            # acm and route53 actions are the ones its optional custom domain
-            # and alias record need; certificates and zones are not managed.
-            "acm:DescribeCertificate",
-            "acm:ListCertificates",
-            "apigateway:*",
-            "application-autoscaling:*",
-            "cloudwatch:*",
-            "ec2:*",
-            "ecr:*",
-            "ecr-public:*",
-            "events:*",
-            "iam:*",
-            "kms:*",
-            "lambda:*",
-            "logs:*",
-            "rds:*",
-            "route53:ChangeResourceRecordSets",
-            "route53:GetChange",
-            "route53:GetHostedZone",
-            "route53:ListResourceRecordSets",
-            "s3:*",
-            "secretsmanager:*",
-            "sns:*",
-            "sqs:*",
-            "ssm:*",
-            "sts:GetCallerIdentity",
-            "sts:GetServiceBearerToken",
-            "tag:GetResources",
-            "tag:GetTagKeys",
-            "tag:GetTagValues",
-            "timestream:*",
-          ]
-          Resource = ["*"]
-        },
-      ] : [],
-      contains(each.value.kinds, "dependency-trigger") ? [
-        {
-          Sid      = "StartDeclaredBaseBuilds"
-          Effect   = "Allow"
-          Action   = ["codebuild:StartBuild"]
-          Resource = [for target in each.value.targets : "arn:${data.aws_partition.current.partition}:codebuild:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:project/${target}"]
-        },
-      ] : [],
-      contains(each.value.kinds, "smoke-test") ? [
-        {
-          Sid      = "SmokeTestListBuckets"
-          Effect   = "Allow"
-          Action   = ["s3:ListBucket"]
-          Resource = [for bucket in local.demo_smoke_test_buckets : "arn:${data.aws_partition.current.partition}:s3:::${bucket}"]
-        },
-        {
-          Sid      = "SmokeTestObjects"
-          Effect   = "Allow"
-          Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-          Resource = [for bucket in local.demo_smoke_test_buckets : "arn:${data.aws_partition.current.partition}:s3:::${bucket}/*"]
-        },
-        {
-          Sid      = "SmokeTestSecrets"
-          Effect   = "Allow"
-          Action   = ["secretsmanager:GetSecretValue"]
-          Resource = ["arn:${data.aws_partition.current.partition}:secretsmanager:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:secret:${local.demo_smoke_test.secret_path_root}/*"]
-        },
-        {
-          Sid      = "SmokeTestTimestreamEndpoints"
-          Effect   = "Allow"
-          Action   = ["timestream:DescribeEndpoints", "timestream:SelectValues"]
-          Resource = ["*"]
-        },
-        {
-          Sid      = "SmokeTestTimestreamQuery"
-          Effect   = "Allow"
-          Action   = ["timestream:Select", "timestream:DescribeTable"]
-          Resource = ["arn:${data.aws_partition.current.partition}:timestream:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:database/${local.demo_smoke_test.timestream_database}/table/${local.demo_smoke_test.timestream_table}"]
-        },
-      ] : [],
-      # Kept apart from the statements above because its Condition gives it a
-      # different object type, which a single conditional cannot unify.
-      contains(each.value.kinds, "smoke-test") ? [
-        {
-          # The RDS secret is encrypted with the demo workspace's own KMS key,
-          # which this root does not know; allow decryption only through
-          # Secrets Manager.
-          Sid      = "SmokeTestSecretKeys"
-          Effect   = "Allow"
-          Action   = ["kms:Decrypt"]
-          Resource = ["*"]
-          Condition = {
-            StringEquals = {
-              "kms:ViaService" = "secretsmanager.${data.aws_region.current.name}.amazonaws.com"
-            }
-          }
-        },
-      ] : [],
-      contains(each.value.kinds, "reprocessing") ? [
-        {
-          Sid      = "InvokeReprocessingLambda"
-          Effect   = "Allow"
-          Action   = ["lambda:InvokeFunction"]
-          Resource = ["arn:${data.aws_partition.current.partition}:lambda:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:function:*"]
-        },
-        {
-          Sid    = "ReadMissionObjects"
-          Effect = "Allow"
-          Action = [
-            "s3:GetObject",
-            "s3:ListBucket",
-            "s3:ListBucketVersions",
-            "s3:ListBucketMultipartUploads",
-          ]
-          Resource = ["*"]
-        },
-      ] : [],
-    )
-  })
+  name   = "swxsoc-codebuild-managed"
+  role   = aws_iam_role.codebuild[each.key].id
+  policy = local.build_role_policies[each.key]
 }
 
 resource "aws_codebuild_project" "pipeline" {

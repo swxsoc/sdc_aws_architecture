@@ -37,11 +37,9 @@ The 33 live projects already run under 25 IAM roles (the dependency
 triggers share one). This root adopts those roles under their existing names
 and `/service-role/` path rather than creating replacements. On each adopted
 role Terraform manages the trust policy, tags, and one inline policy named
-`swxsoc-codebuild-managed` that grants exactly what the projects under that
-role need: log writes, the repository connection, ECR plus `StartBuild` for
-image builds, the Terraform service set for architecture builds, the declared
-base-image targets for triggers, and Lambda invoke plus S3 read for
-reprocessing. Whatever the role carried before (console-attached
+`swxsoc-codebuild-managed` for what the projects under that role need: log
+writes, the repository connection, and then what "Build permissions" below
+describes. Whatever the role carried before (console-attached
 `CodeBuildBasePolicy-*` policies, `AdministratorAccess` on two architecture
 roles, hand-written inline policies) is left in place and untouched, so no
 build loses a permission on the first apply. Retiring those legacy policies is
@@ -53,6 +51,32 @@ the five `build_demo_*` projects, and `build_padre_sdc_aws_mcp_server` get new
 roles, because those projects are new. The `trigger_rebuild_gdc_*`,
 `trigger_rebuild_impax_*`, and `trigger_rebuild_swxsoc_reach` triggers are
 new as well, but share the existing trigger role like every other trigger.
+
+### Build permissions
+
+`build_permissions.tf` writes each role's managed policy from what its builds
+do:
+
+- an image build pushes only to the repositories its buildspec names, and may
+  start only the projects its buildspec starts, with the variables it passes
+  and without replacing the target's buildspec, source, image or role. A
+  buildspec that passes a new variable needs it added to
+  `local.downstream_builds` first, or the start is refused;
+- a trigger may start its declared base-image targets;
+- a reprocessing build may invoke its mission's processing functions and read
+  from S3, Terraform state excepted;
+- an architecture build of a mission listed in `bounded_build_missions` may do
+  what a targeted image deployment does: read what the plan refreshes, update
+  that mission's functions, read its secrets and write its state. It cannot
+  apply a whole root, so make other changes from a workstation. An architecture
+  build of an unlisted mission keeps the Terraform service set.
+
+For a listed mission the managed policy of every role is also its permissions
+boundary, so a policy attached outside Terraform cannot add to it.
+`bounded_build_missions` defaults to `["demo"]`; `swxsoc` covers the shared
+trigger, executor, alert and base architecture roles. Add one mission at a
+time, once the image builds and deployments of the previous one have succeeded,
+and remove it from the list to roll back.
 
 ### Base architecture handoff
 
@@ -248,8 +272,9 @@ build deploys nothing, so a release tag pushed while that build is running is
 dropped for no gain. Wait for the `master` build before tagging; a missed tag
 is rebuilt by starting the project with source version `refs/tags/<tag>`.
 
-The architecture roles' managed policy carries what the MCP server's front
-door needs on top of the Terraform service set: `apigateway:*` for its HTTP
+Until its mission is listed in `bounded_build_missions`, an architecture role's
+managed policy carries what the MCP server's front door needs on top of the
+Terraform service set: `apigateway:*` for its HTTP
 API, and, for an optional custom domain, the ACM read calls and the Route 53
 record calls. Certificates and hosted zones themselves are not managed here.
 

@@ -128,3 +128,23 @@ variable "pipeline_status_contact_url" {
     error_message = "pipeline_status_contact_url must be empty or start with https://."
   }
 }
+
+variable "bounded_build_missions" {
+  type        = set(string)
+  description = "Missions whose build roles are capped by a permissions boundary, and whose deployment project can do no more than a targeted image deployment. \"swxsoc\" covers the shared roles: the executor, alert, base architecture and dependency trigger builds. Add a mission once its builds have run cleanly. A full Terraform apply does not run in a listed mission's deployment project."
+  default     = ["demo"]
+
+  validation {
+    condition = alltrue([
+      for mission in var.bounded_build_missions :
+      contains(["demo", "gdc", "hermes", "impax", "padre", "swxsoc", "swxsoc_pipeline"], mission)
+    ])
+    error_message = "bounded_build_missions may only name demo, gdc, hermes, impax, padre, swxsoc or swxsoc_pipeline."
+  }
+}
+
+variable "account_codeconnection_name" {
+  type        = string
+  description = "Name of the CodeConnection that is CodeBuild's account-level GitHub credential. Projects without a connection of their own fetch their source with it, so their roles may use it. Empty grants none."
+  default     = "hermes-github"
+}
