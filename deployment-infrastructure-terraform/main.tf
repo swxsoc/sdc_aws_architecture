@@ -50,3 +50,9 @@ data "aws_codestarconnections_connection" "gdc" {
   count = trimspace(var.gdc_codeconnection_name) != "" ? 1 : 0
   name  = var.gdc_codeconnection_name
 }
+
+# CodeBuild's account-level GitHub credential is a connection too.
+data "aws_codestarconnections_connection" "account" {
+  count = trimspace(var.account_codeconnection_name) != "" ? 1 : 0
+  name  = var.account_codeconnection_name
+}

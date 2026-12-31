@@ -86,7 +86,7 @@ run "plan_deployment_projects" {
       resource.aws_iam_role.codebuild["swxsoc-codebuild-padre-mcp-server"].path == "/" &&
       resource.aws_iam_role.codebuild["swxsoc-codebuild-padre-mcp-server"].tags["Mission"] == "padre" &&
       resource.aws_iam_role.codebuild["swxsoc-codebuild-padre-mcp-server"].tags["Service"] == "mcp" &&
-      strcontains(resource.aws_iam_role_policy.codebuild["swxsoc-codebuild-padre-mcp-server"].policy, "ecr:*") &&
+      strcontains(resource.aws_iam_role_policy.codebuild["swxsoc-codebuild-padre-mcp-server"].policy, "repository/padre_sdc_aws_mcp_server") &&
       strcontains(resource.aws_iam_role_policy.codebuild["swxsoc-codebuild-padre-mcp-server"].policy, "codebuild:StartBuild") &&
       strcontains(resource.aws_iam_role_policy.codebuild["swxsoc-codebuild-padre-mcp-server"].policy, "log-group:/aws/codebuild/build_padre_sdc_aws_mcp_server") &&
       !strcontains(resource.aws_iam_role_policy.codebuild["swxsoc-codebuild-padre-mcp-server"].policy, "apigateway:") &&
